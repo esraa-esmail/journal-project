@@ -106,7 +106,7 @@ export function LoginPage() {
             }
 
             if (data.session) {
-                navigate('/welcome');
+                navigate('/home');
                 return;
             }
 
