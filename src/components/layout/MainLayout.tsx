@@ -45,36 +45,48 @@ export function MainLayout() {
       const userId = authData.user.id;
       const monthStart = `${targetDate.slice(0, 7)}-01`;
 
-      const [{ data: monthPlan, error: monthError }, { data: weekPlan, error: weekError }] =
-        await Promise.all([
-          supabase
-            .from('monthly_plans')
-            .select('id,is_planned,planned_at')
-            .eq('user_id', userId)
-            .eq('plan_month', monthStart)
-            .maybeSingle(),
-          supabase
-            .from('weekly_plans')
-            .select('id,week_start,week_end,is_planned')
-            .eq('user_id', userId)
-            .lte('week_start', targetDate)
-            .gte('week_end', targetDate)
-            .order('week_start', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-        ]);
+      const [
+        { data: firstCompletedMonth, error: historyError },
+        { data: monthPlan, error: monthError },
+        { data: weekPlan, error: weekError },
+      ] = await Promise.all([
+        supabase
+          .from('monthly_plans')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('is_planned', true)
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('monthly_plans')
+          .select('id,is_planned,planned_at')
+          .eq('user_id', userId)
+          .eq('plan_month', monthStart)
+          .maybeSingle(),
+        supabase
+          .from('weekly_plans')
+          .select('id,week_start,week_end,is_planned')
+          .eq('user_id', userId)
+          .lte('week_start', targetDate)
+          .gte('week_end', targetDate)
+          .order('week_start', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
 
       if (cancelled) return;
 
-      if (monthError || weekError) {
-        console.error('planning gate:', monthError?.message || weekError?.message);
+      if (historyError || monthError || weekError) {
+        console.error(
+          'planning gate:',
+          historyError?.message || monthError?.message || weekError?.message,
+        );
         setGateChecking(false);
         return;
       }
 
-      // The user is already on the required planning page.
-      // Stop the gate here to avoid bouncing forever between /month and /week.
-      if (isRequiredMonthPlanner || isRequiredWeekPlanner) {
+      // Let new users move freely until their first monthly plan is completed.
+      if (!firstCompletedMonth) {
         setGateChecking(false);
         return;
       }
