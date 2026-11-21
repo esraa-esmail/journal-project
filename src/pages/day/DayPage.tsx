@@ -1,0 +1,347 @@
+import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Camera, ChevronLeft, ChevronRight, Heart, ImagePlus, Loader2, Menu, Pin, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import BrainDumpCard from '../../components/BrainDumpCard';
+import { MoneyTrackerCard } from '../../components/MoneyTrackerCard';
+import { SharedSidebar } from '../../components/SharedSidebar';
+import { AddButton } from '../../components/AddButton';
+import { ContinueButton } from '../../components/ContinueButton';
+import paperBackground from './week-background.png';
+import todoBackground from './day-todo-bg.png';
+import modalBackground from './week-modal-bg.jpg';
+import brainQuestion from './brain-question.png';
+import brainWriteBg from './brain-write-bg.png';
+import brainArrow from './brain-arrow.png';
+
+type Priority = 'high' | 'medium' | 'low';
+type Category = { id: string; name: string };
+type Task = { id: string; title: string; done: boolean; category: string; priority: Priority; source: string; sortOrder: number };
+type Care = { id: string; title: string; is_pinned: boolean; done: boolean; start_date: string };
+type Note = { id: string; body: string; status: string };
+type Entry = { moods: string[]; energy: number | null; priority_text: string; priority_done: boolean; win_text: string; heavy_text: string; sweet_text: string; gratitude_text: string };
+type SweetPhoto = { id: string; storage_path: string; imageUrl: string };
+const EMPTY: Entry = { moods: [], energy: null, priority_text: '', priority_done: false, win_text: '', heavy_text: '', sweet_text: '', gratitude_text: '' };
+const MOODS = [{ name: 'Happy', icon: '😄' }, { name: 'Calm', icon: '😌' }, { name: 'Okay', icon: '🙂' }, { name: 'Tired', icon: '😴' }, { name: 'Heavy', icon: '😢' }];
+const QUOTES = ['Small steps still move your life forward.', 'You are allowed to build today gently.', 'Do what matters, then let yourself breathe.', 'A clear mind begins with one honest page.', 'Progress can be quiet and still be real.', 'Today does not need to be perfect to be meaningful.', 'Make room for what gives you peace.'];
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// Streak: log activity only when the day being edited is the REAL today
+async function markActive(targetDay: string) {
+  const realToday = dateKey(new Date());
+  if (targetDay !== realToday) return;
+  await supabase.rpc('mark_active_today', { client_today: realToday });
+}
+const readDate = (v: string | null) => { const d = v ? new Date(`${v}T12:00:00`) : new Date(); return Number.isNaN(d.getTime()) ? new Date() : d };
+// same fonts as the week page: title font for the date, Chewy-style heading font (.wk-h) for every heading
+const DAY_TITLE_FONT_NAME = 'Noto Serif Dogra';
+const DAY_HEADING_FONT_NAME = 'Chewy';
+const DAY_TITLE_FONT = `'${DAY_TITLE_FONT_NAME}', 'Segoe Script', cursive`;
+const DAY_HEADING_FONT = `'${DAY_HEADING_FONT_NAME}', 'Segoe Script', cursive`;
+const fontUrl = (name: string) => `https://fonts.googleapis.com/css2?family=${name.trim().replace(/\s+/g, '+')}&display=swap`;
+const DAY_TITLE_FONT_URL = fontUrl(DAY_TITLE_FONT_NAME);
+const DAY_HEADING_FONT_URL = fontUrl(DAY_HEADING_FONT_NAME);
+const zoomFor = (width: number) => Math.min(1.3, Math.max(1, 0.8 + width / 2000));
+const PAPER = "relative rounded-[22px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] sm:p-5";
+const LABEL = "inline-block text-[10px] font-bold uppercase tracking-[.18em] text-[#9b6171]";
+const HAND = "wk-h";
+
+export function DayPage() {
+  const navigate = useNavigate(), [params] = useSearchParams(), date = readDate(params.get('date')), day = dateKey(date), today = dateKey(new Date()), month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
+  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [tasks, setTasks] = useState<Task[]>([]), [categories, setCategories] = useState<Category[]>([]), [entry, setEntry] = useState<Entry>(EMPTY), [notes, setNotes] = useState<Note[]>([]), [care, setCare] = useState<Care[]>([]), [starting, setStarting] = useState(0), [spent, setSpent] = useState(0), [dragId, setDragId] = useState<string | null>(null);
+  const [sweetPhotos, setSweetPhotos] = useState<SweetPhoto[]>([]), [sweetFile, setSweetFile] = useState<File | null>(null), [sweetPreview, setSweetPreview] = useState(''), [sweetUploading, setSweetUploading] = useState(false);
+  const sweetInput = useRef<HTMLInputElement>(null);
+  const entryRef = useRef<Entry>(EMPTY);
+  const entrySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const entryDayRef = useRef(day);
+  const loadSequenceRef = useRef(0);
+  const [taskOpen, setTaskOpen] = useState(false), [brainOpen, setBrainOpen] = useState(false), [convert, setConvert] = useState<Note | null>(null), [taskTitle, setTaskTitle] = useState(''), [taskCategory, setTaskCategory] = useState(''), [taskPriority] = useState<Priority>('medium'), [brainText, setBrainText] = useState(''), [careText, setCareText] = useState(''), [amount, setAmount] = useState(''), [expenseNote, setExpenseNote] = useState(''), [convertType, setConvertType] = useState<'note' | 'task' | 'goal' | 'date'>('note'), [convertDate, setConvertDate] = useState(day), [convertCategory, setConvertCategory] = useState('');
+  const load = useCallback(async () => {
+    const requestId = ++loadSequenceRef.current;
+    const targetDay = day;
+    setLoading(true); setError(''); const { data: { user } } = await supabase.auth.getUser(); if (!user) { setError('Please sign in again.'); setLoading(false); return }
+    const { data: plan } = await supabase.from('monthly_plans').select('id').eq('user_id', user.id).eq('plan_month', month).maybeSingle();
+    const { data: catRows } = plan ? await supabase.from('monthly_categories').select('id,name').eq('monthly_plan_id', plan.id).order('position') : { data: [] };
+    const cats = (catRows ?? []) as Category[]; setCategories(cats); setTaskCategory(v => cats.some(c => c.id === v) ? v : (cats[0]?.id ?? '')); setConvertCategory(v => cats.some(c => c.id === v) ? v : (cats[0]?.id ?? ''));
+    const [tr, er, nr, cr, ccr, mr, xr, photoResult] = await Promise.all([
+      supabase.from('weekly_tasks').select('id,title,is_done,priority,source,sort_order,monthly_categories(name)').eq('user_id', user.id).eq('task_date', day).order('sort_order').order('created_at'),
+      supabase.from('daily_entries').select('moods,energy,priority_text,priority_done,win_text,heavy_text,sweet_text,gratitude_text').eq('user_id', user.id).eq('entry_date', day).maybeSingle(),
+      supabase.from('brain_dump_items').select('id,body,status').eq('user_id', user.id).eq('status', 'note').order('created_at'), // every thought still waiting, from any day
+      supabase.from('self_care_items').select('id,title,is_pinned,start_date').eq('user_id', user.id).eq('active', true).or(`is_pinned.eq.true,start_date.eq.${day}`).order('is_pinned', { ascending: false }).order('created_at'),
+      supabase.from('self_care_checks').select('item_id,is_done').eq('user_id', user.id).eq('check_date', day),
+      supabase.from('monthly_money_plans').select('starting_amount').eq('user_id', user.id).eq('plan_month', month).maybeSingle(),
+      supabase.from('daily_expenses').select('amount').eq('user_id', user.id).gte('expense_date', month).lte('expense_date', day),
+      supabase.from('moments').select('id,storage_path').eq('user_id', user.id).eq('moment_date', day).order('created_at', { ascending: false })
+    ]);
+    if (requestId !== loadSequenceRef.current || targetDay !== day) return;
+    const failed = [tr, er, nr, cr, mr, xr].find((r: any) => r.error)?.error as any; if (failed) setError(failed.message);
+    setTasks((tr.data ?? []).map((t: any) => ({ id: t.id, title: t.title, done: t.is_done, priority: t.priority ?? 'medium', source: t.source ?? 'week', sortOrder: t.sort_order ?? 0, category: (Array.isArray(t.monthly_categories) ? t.monthly_categories[0]?.name : t.monthly_categories?.name) ?? 'Uncategorized' })));
+    const loadedEntry = er.data ?? EMPTY; entryRef.current = loadedEntry; entryDayRef.current = day; setEntry(loadedEntry); setNotes(nr.data ?? []);
+    const checks = new Map((ccr.data ?? []).map((x: any) => [x.item_id, x.is_done])); setCare((cr.data ?? []).map((c: any) => ({ ...c, done: checks.get(c.id) === true })));
+    setStarting(Number(mr.data?.starting_amount ?? 0)); setSpent((xr.data ?? []).reduce((n: number, e: any) => n + Number(e.amount), 0)); const photoRows = photoResult.data ?? []; const signedPhotos = await Promise.all(photoRows.map(async (photo: any) => { const { data: signed } = await supabase.storage.from('moments').createSignedUrl(photo.storage_path, 3600); return { ...photo, imageUrl: signed?.signedUrl ?? '' }; })); setSweetPhotos(signedPhotos); setLoading(false);
+  }, [day, month]);
+  useEffect(() => {
+    entryRef.current = EMPTY;
+    entryDayRef.current = day;
+    setEntry(EMPTY);
+    setSweetFile(null);
+    setSweetPreview('');
+    setSweetPhotos([]);
+    if (sweetInput.current) sweetInput.current.value = '';
+    void load();
+  }, [load, day]);
+  const quote = QUOTES[day.split('').reduce((n, c) => n + c.charCodeAt(0), 0) % QUOTES.length], complete = tasks.filter(t => t.done).length, progress = tasks.length ? Math.round(complete / tasks.length * 100) : 0, left = Math.max(starting - spent, 0), money = starting ? Math.min(100, Math.round(spent / starting * 100)) : 0;
+  const move = (n: number) => { const d = new Date(date); d.setDate(d.getDate() + n); navigate(`/day?date=${dateKey(d)}`) };
+  async function persistEntry(snapshot: Entry, targetDay: string) {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { error: entryError } = await supabase.from('daily_entries').upsert(
+      { user_id: user.id, entry_date: targetDay, ...snapshot, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,entry_date' },
+    );
+    if (entryError) { setError(entryError.message); return; }
+    const hasContent = snapshot.moods.length > 0 || snapshot.energy !== null || snapshot.priority_done
+      || [snapshot.priority_text, snapshot.win_text, snapshot.heavy_text, snapshot.sweet_text, snapshot.gratitude_text].some(t => t.trim());
+    if (hasContent) void markActive(targetDay);
+    const { error: captionError } = await supabase.from('moments')
+      .update({ caption: snapshot.sweet_text.trim() || null })
+      .eq('user_id', user.id)
+      .eq('moment_date', targetDay);
+    if (captionError) setError(captionError.message);
+  }
+  function updateEntryField<K extends keyof Entry>(key: K, value: Entry[K]) {
+    const targetDay = day;
+    const next = { ...entryRef.current, [key]: value } as Entry;
+    entryRef.current = next;
+    entryDayRef.current = targetDay;
+    setEntry(next);
+    if (entrySaveTimer.current) clearTimeout(entrySaveTimer.current);
+    entrySaveTimer.current = setTimeout(() => {
+      entrySaveTimer.current = null;
+      void persistEntry(next, targetDay);
+    }, 450);
+  }
+  function flushEntrySave() {
+    if (entrySaveTimer.current) clearTimeout(entrySaveTimer.current);
+    entrySaveTimer.current = null;
+    void persistEntry(entryRef.current, entryDayRef.current);
+  }
+  async function saveEntry(patch: Partial<Entry>) {
+    const next = { ...entryRef.current, ...patch };
+    entryRef.current = next;
+    entryDayRef.current = day;
+    setEntry(next);
+    await persistEntry(next, day);
+  }
+  async function addTask() { if (!taskTitle.trim() || !taskCategory) return; const title = taskTitle.trim(), category = categories.find(c => c.id === taskCategory)?.name ?? 'Uncategorized'; const { data: id, error: e } = await supabase.rpc('create_day_task', { target_date: day, target_title: title, target_category: taskCategory, target_priority: 'medium' }); if (e) { setError(e.message); return } setTasks(v => [...v, { id: String(id), title, done: false, category, priority: 'medium', source: 'day', sortOrder: tasks.length }]); setTaskTitle(''); setTaskOpen(false); void markActive(day) }
+  async function toggleTask(t: Task) { const next = !t.done; setTasks(v => v.map(x => x.id === t.id ? { ...x, done: next } : x)); const { error: e } = await supabase.rpc('toggle_weekly_task', { target_task: t.id, target_done: next }); if (!e && next) void markActive(day); if (e) { setTasks(v => v.map(x => x.id === t.id ? { ...x, done: t.done } : x)); setError(e.message) } }
+  async function addBrain() { const lines = brainText.split(/\n+/).map(line => line.trim()).filter(Boolean); if (!lines.length) return; const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const rows = lines.map(body => ({ user_id: user.id, entry_date: day, body, status: 'note' })); const { data, error: e } = await supabase.from('brain_dump_items').insert(rows).select('id,body,status'); if (e) { setError(e.message); return } void markActive(day); setNotes(v => [...v, ...(data ?? [])]); setBrainText('') }
+  async function organize() { if (!convert) return; const item = convert; const { data: id, error: e } = await supabase.rpc('convert_brain_dump', { target_item: item.id, target_type: convertType, target_date: convertDate, target_category: ['task', 'goal'].includes(convertType) ? convertCategory : null, target_priority: taskPriority }); if (e) { setError(e.message); return } setNotes(v => v.map(n => n.id === item.id ? { ...n, status: convertType } : n)); if (convertType === 'task' && convertDate === day) setTasks(v => [...v, { id: String(id), title: item.body, done: false, category: categories.find(c => c.id === convertCategory)?.name ?? 'Uncategorized', priority: taskPriority, source: 'brain_dump', sortOrder: tasks.length }]); setConvert(null) }
+  async function addCare() { if (!careText.trim()) return; const title = careText.trim(); const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const { data, error: e } = await supabase.from('self_care_items').insert({ user_id: user.id, title, start_date: day }).select('id,title,is_pinned,start_date').single(); if (e) { setError(e.message); return } void markActive(day); setCare(v => [...v, { ...data, done: false }]); setCareText('') }
+  async function toggleCare(c: Care) { const next = !c.done; setCare(v => v.map(x => x.id === c.id ? { ...x, done: next } : x)); const { error: e } = await supabase.rpc('toggle_self_care', { target_item: c.id, target_date: day, target_done: next }); if (!e && next) void markActive(day); if (e) { setCare(v => v.map(x => x.id === c.id ? { ...x, done: c.done } : x)); setError(e.message) } }
+  async function pinCare(c: Care) { const next = !c.is_pinned; setCare(v => v.map(x => x.id === c.id ? { ...x, is_pinned: next } : x)); const { error: e } = await supabase.from('self_care_items').update({ is_pinned: next }).eq('id', c.id); if (e) { setCare(v => v.map(x => x.id === c.id ? { ...x, is_pinned: c.is_pinned } : x)); setError(e.message) } }
+  const rowRefs = useRef(new Map<string, HTMLDivElement>()), tasksRef = useRef<Task[]>([]);
+  tasksRef.current = tasks;
+  // mouse: press the row and drag. touch: press and hold a moment, then drag (so normal swipes still scroll).
+  const drag = useRef({ grabY: 0, y: 0, from: -1, to: -1, startScroll: 0, gap: 8, z: 1, rects: [] as DOMRect[] }), press = useRef<{ id: string; x: number; y: number; timer: number } | null>(null);
+  function beginDrag(el: HTMLElement, pointerId: number, id: string, clientY: number) {
+    const list = tasksRef.current, rects = list.map(t => rowRefs.current.get(t.id)?.getBoundingClientRect() ?? new DOMRect()), from = list.findIndex(t => t.id === id);
+    if (from < 0) return;
+    const rect = rects[from];
+    drag.current = { grabY: clientY - rect.top, y: clientY, from, to: from, startScroll: scrollRef.current?.scrollTop ?? 0, gap: rects.length > 1 ? Math.abs(rects[1].top - rects[0].bottom) : 8, z: el.offsetHeight ? rect.height / el.offsetHeight : 1, rects };
+    el.style.transition = 'none';
+    try { el.setPointerCapture(pointerId) } catch { /* pointer already gone */ }
+    setDragId(id); navigator.vibrate?.(12);
+  }
+  function clearPress() { if (press.current) window.clearTimeout(press.current.timer); press.current = null }
+  function rowDown(e: ReactPointerEvent<HTMLDivElement>, id: string) {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const el = e.currentTarget, pointerId = e.pointerId;
+    clearPress();
+    if (e.pointerType === 'mouse') { if (e.button !== 0) return; press.current = { id, x: e.clientX, y: e.clientY, timer: 0 } }
+    else press.current = { id, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => { press.current = null; beginDrag(el, pointerId, id, e.clientY) }, 220) };
+  }
+  function rowMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (dragId) { moveDrag(e); return }
+    const pr = press.current; if (!pr) return;
+    const dist = Math.hypot(e.clientX - pr.x, e.clientY - pr.y);
+    if (e.pointerType === 'mouse') { if (dist > 4) { clearPress(); beginDrag(e.currentTarget, e.pointerId, pr.id, e.clientY) } }
+    else if (dist > 8) clearPress();
+  }
+  function rowEnd() { clearPress(); void endDrag() }
+  useEffect(() => {
+    if (!dragId) return;
+    const stop = (e: TouchEvent) => e.preventDefault();
+    document.addEventListener('touchmove', stop, { passive: false });
+    return () => document.removeEventListener('touchmove', stop);
+  }, [dragId]);
+  // dragging only moves rows visually (transforms); the list state is updated once, when you let go
+  function moveDrag(e: ReactPointerEvent) { if (!dragId) return; drag.current.y = e.clientY; updateDrag() }
+  function updateDrag() {
+    const d = drag.current; if (!dragId || !d.rects.length) return;
+    const el = rowRefs.current.get(dragId); if (!el) return;
+    const delta = (scrollRef.current?.scrollTop ?? 0) - d.startScroll; // how far the page scrolled since the drag began
+    const me = d.rects[d.from], desired = d.y - d.grabY; el.style.transform = `translateY(${(desired - me.top + delta) / d.z}px)`;
+    const centre = desired + me.height / 2; let to = 0;
+    d.rects.forEach((r, i) => { if (i !== d.from && centre > r.top - delta + r.height / 2) to++ });
+    d.to = to;
+    const shift = (me.height + d.gap) / d.z;
+    tasksRef.current.forEach((t, i) => {
+      if (i === d.from) return;
+      const node = rowRefs.current.get(t.id); if (!node) return;
+      node.style.transform = d.from < to && i > d.from && i <= to ? `translateY(${-shift}px)` : to < d.from && i >= to && i < d.from ? `translateY(${shift}px)` : '';
+    });
+  }
+  const updateRef = useRef(updateDrag); updateRef.current = updateDrag;
+  // near the top / bottom edge of the page the list scrolls by itself while dragging
+  useEffect(() => {
+    if (!dragId) return;
+    let raf = 0;
+    const tick = () => {
+      const sc = scrollRef.current;
+      if (sc) {
+        const r = sc.getBoundingClientRect(), y = drag.current.y, edge = 80;
+        const speed = y < r.top + edge ? -Math.min(16, (r.top + edge - y) / 5) : y > r.bottom - edge ? Math.min(16, (y - (r.bottom - edge)) / 5) : 0;
+        if (speed) { const before = sc.scrollTop; sc.scrollTop += speed; if (sc.scrollTop !== before) updateRef.current() }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [dragId]);
+  async function endDrag() {
+    if (!dragId) return; const d = drag.current, before = tasksRef.current;
+    rowRefs.current.forEach(node => { node.style.transition = 'none'; node.style.transform = ''; requestAnimationFrame(() => { node.style.transition = '' }) });
+    setDragId(null);
+    if (d.to === d.from || d.from < 0) return;
+    const next = [...before]; const [m] = next.splice(d.from, 1); next.splice(d.to, 0, m);
+    const final = next.map((t, i) => ({ ...t, sortOrder: i })); setTasks(final);
+    const { error: e } = await supabase.rpc('reorder_day_tasks', { target_date: day, task_ids: final.map(t => t.id) });
+    if (e) { setTasks(before); setError(e.message) }
+  }
+  async function addExpense() { const value = Number(amount), note = expenseNote.trim(); if (!(value > 0)) return; const { data: { user } } = await supabase.auth.getUser(); if (!user) return; setSpent(v => v + value); setAmount(''); setExpenseNote(''); const { error: e } = await supabase.from('daily_expenses').insert({ user_id: user.id, expense_date: day, amount: value, note: note || null }); if (!e) void markActive(day); if (e) { setSpent(v => Math.max(0, v - value)); setError(e.message) } }
+  function chooseSweetPhoto(e: ChangeEvent<HTMLInputElement>) { const file = e.target.files?.[0]; if (!file) return; if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) return setError('Choose an image up to 8 MB.'); setSweetFile(file); setSweetPreview(URL.createObjectURL(file)); }
+  async function saveSweetPhoto() {
+    if (!sweetFile || sweetUploading) return;
+    const targetDay = day;
+    const fileToSave = sweetFile;
+    const captionToSave = entryRef.current.sweet_text.trim() || null;
+    setSweetUploading(true);
+    setError('');
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setSweetUploading(false); return; }
+    const ext = fileToSave.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    const path = `${user.id}/${targetDay}/${crypto.randomUUID()}.${ext}`;
+    const up = await supabase.storage.from('moments').upload(path, fileToSave, { contentType: fileToSave.type, upsert: false });
+    if (up.error) { setError(up.error.message); setSweetUploading(false); return; }
+    const { data: savedMoment, error: rowError } = await supabase.from('moments')
+      .insert({ user_id: user.id, moment_date: targetDay, caption: captionToSave, storage_path: path })
+      .select('id,moment_date,caption,storage_path')
+      .single();
+    if (rowError || !savedMoment) {
+      await supabase.storage.from('moments').remove([path]);
+      setError(rowError?.message || 'The memory could not be saved.');
+      setSweetUploading(false);
+      return;
+    }
+    const { data: signed } = await supabase.storage.from('moments').createSignedUrl(path, 3600);
+    void markActive(targetDay);
+    if (day === targetDay) {
+      setSweetPhotos(current => [{ ...savedMoment, imageUrl: signed?.signedUrl ?? sweetPreview }, ...current]);
+    }
+    setSweetFile(null);
+    setSweetPreview('');
+    if (sweetInput.current) sweetInput.current.value = '';
+    setSweetUploading(false);
+  }
+  async function removeSweetPhoto(photo: SweetPhoto) { await supabase.from('moments').delete().eq('id', photo.id); await supabase.storage.from('moments').remove([photo.storage_path]); setSweetPhotos(current => current.filter(item => item.id !== photo.id)); }
+  const [sidebarOpen, setSidebarOpen] = useState(false), [sidebarInset, setSidebarInset] = useState(0), [zoom, setZoom] = useState(1);
+  const swipeStartX = useRef<number | null>(null), titleGroupRef = useRef<HTMLDivElement>(null), titleRef = useRef<HTMLHeadingElement>(null), scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = scrollRef.current; if (!el) return; const update = () => setZoom(zoomFor(el.clientWidth)); update(); const o = new ResizeObserver(update); o.observe(el); return () => o.disconnect() }, []);
+  useEffect(() => { const id = 'day-title-font'; const href = DAY_TITLE_FONT_URL; let link = document.getElementById(id) as HTMLLinkElement | null; if (!link) { link = document.createElement('link'); link.id = id; link.rel = 'stylesheet'; document.head.appendChild(link) } if (link.href !== href) link.href = href }, []);
+  useEffect(() => {
+    const update = () => { if (window.innerWidth >= 1024) { const rect = (document.querySelector('.vision-sidebar') as HTMLElement | null)?.getBoundingClientRect(); setSidebarInset(rect && rect.width > 0 && rect.left <= 1 ? Math.round(rect.right) : 268) } else setSidebarInset(0) };
+    update(); const frame = requestAnimationFrame(update); window.addEventListener('resize', update); window.addEventListener('orientationchange', update);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', update); window.removeEventListener('orientationchange', update) };
+  }, []);
+  // the date title shrinks by itself until it fits between the two arrows
+  useEffect(() => {
+    const fit = () => { const group = titleGroupRef.current, title = titleRef.current; if (!group || !title) return; const wide = window.innerWidth >= 640, maxPx = wide ? 40 : 28, available = wide ? 440 : Math.max(60, group.clientWidth - 2 * 28 - 8); title.style.fontSize = `${maxPx}px`; const natural = title.scrollWidth; if (natural > 0) title.style.fontSize = `${Math.max(11, Math.floor(maxPx * Math.min(1, available / natural)))}px` };
+    fit(); const o = new ResizeObserver(fit); if (titleGroupRef.current) o.observe(titleGroupRef.current); window.addEventListener('resize', fit); void document.fonts?.ready.then(fit); document.fonts?.addEventListener?.('loadingdone', fit);
+    return () => { o.disconnect(); window.removeEventListener('resize', fit); document.fonts?.removeEventListener?.('loadingdone', fit) };
+  }, [day]);
+  const numStyle = { margin: '0 .04em', fontSize: '.9em' } as const;
+  const dateLabel = <><span className="block sm:inline">{date.toLocaleDateString('en', { weekday: 'short' }).toLowerCase()}</span><span className="hidden sm:inline" style={{ margin: '0 .25em', fontSize: '.78em' }}>,</span><span className="block sm:inline">{date.toLocaleDateString('en', { month: 'short' })} <span style={numStyle}>{date.getDate()}</span></span></>;
+  return <main className="month-shell relative grid h-dvh w-full max-w-full max-h-dvh min-h-0 grid-rows-[minmax(0,1fr)] gap-[6px] overflow-hidden px-4 py-2 text-[#493038] sm:px-6 lg:pb-[80px]" style={{ ['--wk-heading-font' as string]: DAY_HEADING_FONT, ...(sidebarInset ? { paddingLeft: sidebarInset + 32 } : {}), fontFamily: "'Roboto', system-ui, sans-serif", backgroundColor: '#f8e8eb', backgroundImage: `url(${paperBackground})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundAttachment: 'fixed' }}>
+    <style>{`
+      @import url('${DAY_TITLE_FONT_URL}');
+      @import url('${DAY_HEADING_FONT_URL}');
+      @keyframes dayPageTurn { 0% { opacity: 0; transform: perspective(1100px) rotateY(-13deg) translateX(44px) scale(.97); filter: blur(3px); } 58% { opacity: 1; transform: perspective(1100px) rotateY(2deg) translateX(-4px) scale(1.005); filter: blur(0); } 100% { opacity: 1; transform: none; filter: none; } }
+      .month-shell{isolation:isolate}
+      .day-mood{perspective:240px;transition:transform .2s}.day-mood:hover{transform:translateY(-2px)}.day-emoji{transform-style:preserve-3d;filter:drop-shadow(0 4px 3px rgba(110,45,65,.35));animation:dayBob 3.2s ease-in-out infinite}.day-mood:hover .day-emoji{animation-duration:1.3s;scale:1.18}.day-emoji.on{scale:1.28;animation:dayPop .7s cubic-bezier(.2,.9,.3,1.4),dayBob 1.8s ease-in-out .7s infinite}.day-energy{perspective:200px}.day-bolt{display:block;font-size:17px;line-height:1;transition:filter .25s,opacity .25s;filter:grayscale(1);opacity:.3}.day-bolt.on{filter:drop-shadow(0 0 4px rgba(255,185,50,.85));opacity:1;animation:dayBob 2.6s ease-in-out infinite}.day-bolt.pop{scale:1.2;animation:dayPop .7s cubic-bezier(.2,.9,.3,1.4),dayBob 1.8s ease-in-out .7s infinite}@keyframes dayBob{0%,100%{transform:translateY(0) rotateY(-22deg) rotateX(8deg)}50%{transform:translateY(-3px) rotateY(22deg) rotateX(-8deg)}}@keyframes dayPop{0%{transform:scale(.6) rotateY(0)}60%{transform:scale(1.35) rotateY(360deg)}100%{transform:scale(1) rotateY(360deg)}}@media (prefers-reduced-motion:reduce){.day-emoji,.day-bolt{animation:none!important}}
+      .planner-frame{position:relative;width:100%;height:100%;min-height:0;border-radius:32px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.2);overflow:hidden}
+      @media (max-width:639px){.month-shell{padding:6px 8px}.vision-header{flex-wrap:nowrap;gap:8px;padding:2px 78px 2px 4px}}
+      .wk-scroll{scrollbar-width:thin;scrollbar-color:rgba(116,70,83,.35) transparent;overflow-x:hidden;max-width:100%}.wk-scroll :is(p,h1,h2,h3,h4,li,label,span){overflow-wrap:anywhere}
+      .wk-scroll::-webkit-scrollbar{width:6px}.wk-scroll::-webkit-scrollbar-thumb{background:rgba(116,70,83,.3);border-radius:99px}
+      .wk-h{display:inline-block;font-family:var(--wk-heading-font);font-weight:400;letter-spacing:.04em;line-height:1.2;margin:0;padding:0 .08em .06em;color:#d29ca8;filter:drop-shadow(0 .035em 0 rgba(110,55,70,.7)) drop-shadow(0 .07em .05em rgba(80,38,52,.55)) drop-shadow(0 .14em .14em rgba(80,38,52,.25))}
+      @keyframes dayPop { 0% { transform: scale(.7); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+      .day-pop{animation:dayPop .28s ease-out}
+      .wk-pill{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(231,144,174,.6);background:linear-gradient(90deg,#fffafa,#fce8ef,#fffafa);color:#8f4f69;font-size:12px;font-weight:600;box-shadow:0 6px 16px rgba(201,111,145,.18);transition:transform .2s,box-shadow .2s;cursor:pointer}
+      .wk-pill:hover{transform:translateY(-1px);box-shadow:0 10px 22px rgba(214,120,155,.3)}
+      .wk-modal input:focus,.wk-modal select:focus{outline:2px solid rgba(185,129,141,.55);outline-offset:1px}
+      @keyframes wkRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+      .wk-rise{animation:wkRise .65s cubic-bezier(.22,.8,.25,1) both}
+      @media(prefers-reduced-motion:reduce){.month-page-turn,.wk-rise{animation:none!important}}
+    `}</style>
+    <section className="relative mx-auto flex min-h-0 w-full max-w-[620px] flex-col gap-[6px] overflow-visible pb-[72px] lg:max-w-[1020px] lg:pb-0">
+      <header className="vision-header relative flex shrink-0 flex-nowrap items-center gap-3 px-3 py-3 pr-[78px] sm:px-7 sm:py-4 lg:min-h-[56px] lg:px-4 lg:py-2">
+        <button type="button" onClick={() => setSidebarOpen(true)} className="mr-[30px] grid size-11 shrink-0 place-items-center rounded-2xl border-2 border-[#f5c4d5] bg-[#fffafa] text-[#c96f91] shadow-sm sm:mr-0 lg:hidden" aria-label="Open sidebar"><Menu className="size-5" /></button>
+        <div ref={titleGroupRef} className="absolute left-1/2 top-1/2 flex w-[calc(100%-180px)] -translate-x-1/2 -translate-y-1/2 items-center justify-between gap-1 sm:w-auto sm:left-1/2 sm:top-1/2 sm:justify-center sm:gap-4" onPointerDown={e => { swipeStartX.current = e.clientX }} onPointerUp={e => { const start = swipeStartX.current; swipeStartX.current = null; if (start === null) return; const delta = e.clientX - start; if (Math.abs(delta) > 52) move(delta < 0 ? 1 : -1) }} onPointerCancel={() => { swipeStartX.current = null }} aria-label="Change day">
+          <button type="button" onClick={() => move(-1)} aria-label="Previous day" className="grid size-7 shrink-0 place-items-center rounded-full bg-white/55 text-[#ed648b] shadow-[0_8px_20px_rgba(58,34,44,.20)] transition hover:bg-white/90 sm:size-10"><ChevronLeft className="size-5" /></button>
+          <div className="min-w-0 flex-1 select-none text-center sm:flex-none"><h1 ref={titleRef} className="relative m-0 whitespace-nowrap font-normal leading-none" style={{ fontFamily: DAY_TITLE_FONT, color: '#68424d', textTransform: 'none', letterSpacing: '.02em', top: 0, padding: '0 .15em', transform: 'rotate(-1.5deg)', textShadow: '0 1px 0 rgba(255,255,255,.7), .03em .04em 0 rgba(138,58,82,.22)' }}>{dateLabel}</h1></div>
+          <button type="button" onClick={() => move(1)} aria-label="Next day" className="grid size-7 shrink-0 place-items-center rounded-full bg-white/55 text-[#ed648b] shadow-[0_8px_20px_rgba(58,34,44,.20)] transition hover:bg-white/90 sm:size-10"><ChevronRight className="size-5" /></button>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2"><AddButton onClick={() => setTaskOpen(true)} ariaLabel="Add a step to this day" className="vision-quick-add" /></div>
+      </header>
+      <div className="vision-layout block min-h-0 flex-1">
+        <SharedSidebar open={sidebarOpen} close={() => setSidebarOpen(false)} activePage="day" />
+        <section key={day} className="planner-frame month-page-turn" style={{ animation: 'dayPageTurn 820ms cubic-bezier(.22,.8,.25,1) both', transformOrigin: 'left center', boxShadow: '0 18px 45px rgba(91,39,52,.12)' }}>
+          {error && <p className="absolute inset-x-2 top-2 z-50 rounded-xl bg-red-100/90 px-3 py-2 text-xs font-semibold text-red-900" role="alert">{error}</p>}
+          <div ref={scrollRef} className="wk-scroll absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-8 pt-5 sm:px-8 sm:pt-7 lg:px-10"><ZoomBox zoom={zoom}>
+            {today !== day && <div className="mb-5 flex justify-center"><button type="button" onClick={() => navigate(`/day?date=${today}`)} className="wk-pill">Back to today</button></div>}
+            {loading ? <div className="grid min-h-[40vh] place-items-center"><Loader2 className="size-8 animate-spin text-[#c96f91]" /></div> : <>
+              <section className="wk-rise mx-auto max-w-3xl text-center"><Sparkles className="mx-auto size-4 text-[#c96f91]" /><p className="mt-2 text-base leading-7 text-[#68424d] sm:text-lg">{quote}</p></section>
+              <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]"><section className={PAPER} style={{ backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }}><div className="flex items-center justify-between gap-3"><h2 className={`${HAND} text-2xl`}>Your to-do list</h2><div className="flex shrink-0 items-center gap-2"><div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#f3d3dc] sm:w-24"><div className="h-full rounded-full bg-[#c96f91] transition-all duration-500" style={{ width: `${progress}%` }} /></div><b className="text-[11px] text-[#68424d]">{complete}/{tasks.length}</b></div></div><div className="mt-3">{tasks.length === 0 && <p className="rounded-xl border-2 border-dashed border-[#e3c4cc] p-6 text-center text-sm italic">Nothing waiting for you today ♡</p>}{tasks.map(t => <div key={t.id} ref={el => { if (el) rowRefs.current.set(t.id, el); else rowRefs.current.delete(t.id) }} onPointerDown={e => rowDown(e, t.id)} onPointerMove={rowMove} onPointerUp={rowEnd} onPointerCancel={rowEnd} className={`flex min-h-12 w-full select-none items-center gap-3 px-2 text-left transition ${dragId === t.id ? 'relative z-10 cursor-grabbing rounded-xl bg-white/90 shadow-[0_12px_26px_rgba(60,25,40,.25)]' : 'cursor-grab border-b border-[#d9a6b4]/60'}`} style={{ WebkitTouchCallout: 'none' }}><button onClick={() => void toggleTask(t)} aria-label={t.done ? 'Mark as not done' : 'Mark as done'} className={`grid size-5 shrink-0 place-items-center rounded-full border-2 border-[#d9779b] text-[11px] leading-none text-white transition ${t.done ? 'day-pop bg-[#d9779b]' : 'bg-white/60 hover:bg-[#fbe3ea]'}`}>{t.done ? '✓' : ''}</button><span className={`min-w-0 flex-1 break-words text-[15px] leading-snug text-[#493038] transition ${t.done ? 'line-through opacity-45' : ''}`}>{t.title}</span></div>)}</div></section>
+                <div><section className="relative rounded-[22px] border border-white/70 bg-white/55 p-3 shadow-[0_10px_26px_rgba(91,39,52,.10)]"><div className="flex flex-col items-center gap-2 text-center"><div><h2 className={`${HAND} mt-1 text-xl`}>How is today?</h2></div><div className="flex gap-1.5">{[1, 2, 3, 4, 5].map(n => <button key={n} onClick={() => void saveEntry({ energy: n })} aria-label={`Energy ${n}`} className={`day-energy grid size-8 place-items-center rounded-full border ${entry.energy === n ? 'border-[#c96f91] bg-[#f6c5c7]' : 'border-[#e3b8b7] bg-[#fff5ed]'}`}><span className={`day-bolt ${entry.energy && n <= entry.energy ? 'on' : ''} ${entry.energy === n ? 'pop' : ''}`} style={{ animationDelay: `${-n * 0.35}s` }}>⚡</span></button>)}</div></div><div className="mt-3 grid grid-cols-5 gap-1.5">{MOODS.map((m, i) => <button key={m.name} onClick={() => void saveEntry({ moods: entry.moods.includes(m.name) ? [] : [m.name] })} className={`day-mood rounded-xl border px-1 py-2 text-center ${entry.moods.includes(m.name) ? 'border-[#c96f91] bg-[#f6c5c7] shadow-sm' : 'border-[#e3b8b7] bg-[#fffaf5]'}`}><span className={`day-emoji mx-auto block w-fit text-[26px] leading-9 ${entry.moods.includes(m.name) ? 'on' : ''}`} style={{ animationDelay: `${-i * 0.5}s` }}>{m.icon}</span><span className="mt-0.5 block truncate text-[10px] font-bold">{m.name}</span></button>)}</div></section></div></div>
+              <div className="mt-5 grid gap-5 lg:grid-cols-12"><BrainDumpCard open={brainOpen} setOpen={setBrainOpen} text={brainText} setText={setBrainText} notes={notes} onFinish={addBrain} onChanged={load} day={day} paperClass={PAPER} labelClass={LABEL} handClass={HAND} modalBg={modalBackground} questionImg={brainQuestion} writeBg={brainWriteBg} arrowImg={brainArrow} cardStyle={{ backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
+                <section className={`${PAPER} text-center lg:col-span-7`}><h2 className={`${HAND} mt-1 text-2xl`}>Care belongs in the plan</h2><div className="mt-3 space-y-2 text-left">{care.map(c => <div key={c.id} className={`flex min-h-14 items-center gap-2 rounded-xl border-b border-dashed px-3 ${c.is_pinned ? 'border-[#b95560] bg-[#fff0e6]' : 'border-[#d9a6a7] bg-[#fffaf5]'}`}><button onClick={() => void toggleCare(c)} className="grid size-10 place-items-center"><Heart className={`size-6 ${c.done ? 'fill-red-500 text-red-500' : 'text-[#bd6972]'}`} /></button><span className={`flex-1 ${c.done ? 'line-through opacity-55' : ''}`}>{c.title}</span><button onClick={() => void pinCare(c)} className="flex min-h-10 items-center gap-1 rounded-full px-2 text-[10px] font-bold text-[#9b6171]" title={c.is_pinned ? 'Unpin from future days' : 'Repeat on future days'}><Pin className={`size-4 ${c.is_pinned ? 'fill-[#c96f91] text-[#c96f91]' : ''}`} /><span className="hidden sm:inline">{c.is_pinned ? 'Daily' : 'Pin'}</span></button></div>)}</div><div className="mt-3 flex gap-2"><input value={careText} onChange={e => setCareText(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addCare()} placeholder="Add gentle care" className="h-10 min-w-0 flex-1 rounded-full border border-[#e3c4cc] bg-white/80 px-4 text-sm outline-none focus:outline-2 focus:outline-[#b9818d]/55" /><button onClick={() => void addCare()} aria-label="Add" className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]"><Plus className="size-4" /></button></div></section>
+                <div className="lg:col-span-5"><MoneyTrackerCard date={day} /></div>
+                <section className={`${PAPER} text-center lg:col-span-12`}><h2 className={`${HAND} mt-1 text-2xl`}>Your day, in little pieces</h2><div className="mt-4 grid gap-3 text-left sm:grid-cols-2 xl:grid-cols-4">{([['win_text', 'Tiny win'], ['heavy_text', 'Something heavy'], ['gratitude_text', 'Grateful heart']] as const).map(([k, label]) => <label key={k} className="block"><span className="text-xs font-bold text-[#9b6171]">{label}</span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#e2b9b4] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#efd7d3_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-[#9b6171]">Sweet moment</span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#e2b9b4] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#efd7d3_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
+          </ZoomBox></div>
+        </section>
+      </div>
+    </section>
+    <ContinueButton label="Continue" onClick={() => navigate(`/week?date=${day}`)} disabled={loading} />
+    {taskOpen && <Sheet close={() => setTaskOpen(false)} title="Add a new step"><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#9b6171]">Step<input autoFocus value={taskTitle} onChange={e => setTaskTitle(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addTask()} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]" /></label><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#9b6171]">Category<select value={taskCategory} onChange={e => setTaskCategory(e.target.value)} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]"><option value="">Choose category</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button type="button" onClick={() => void addTask()} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]">Add to today</button></Sheet>}
+
+    {convert && <Sheet close={() => setConvert(null)} title="Organize this thought"><p className="mt-4 rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 py-3 text-sm leading-6 text-[#3b2830]">{convert.body}</p><div className="mx-auto mt-5 grid w-fit grid-cols-2 gap-3">{(['note', 'task', 'goal', 'date'] as const).map(t => <button key={t} type="button" onClick={() => setConvertType(t)} className={`grid size-24 place-items-center rounded-full text-sm font-medium capitalize text-[#6b2c46] shadow-[0_8px_18px_rgba(60,25,40,.3)] transition hover:-translate-y-0.5 sm:size-28 ${convertType === t ? 'border-[3px] border-[#d9779b] bg-[#f7c8dc]' : 'bg-white'}`}>{t}</button>)}</div>{convertType !== 'note' && <input type="date" value={convertDate} onChange={e => setConvertDate(e.target.value)} className="mt-5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm text-[#3b2830]" />}{['task', 'goal'].includes(convertType) && <select value={convertCategory} onChange={e => setConvertCategory(e.target.value)} className="mt-3 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm text-[#3b2830]"><option value="">Choose category</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}<button type="button" onClick={() => void organize()} className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]">Save as {convertType}</button></Sheet>}
+  </main>
+}
+function Sheet({ close, title, children }: { close: () => void; title: string; children: ReactNode }) {
+  return createPortal(<div className="fixed inset-0 z-[300] grid place-items-center bg-[#3a222c]/55 p-4 backdrop-blur-sm" onPointerDown={close}><section onPointerDown={e => e.stopPropagation()} className="max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-[28px] border border-white/70 bg-[#fffafa] p-5 text-[#493038] shadow-[0_24px_60px_rgba(58,34,44,.35)] sm:p-7" style={{ fontFamily: "'Roboto', system-ui, sans-serif", backgroundImage: `url(${modalBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }}><div className="flex items-center justify-between gap-3"><h2 className="wk-h text-[2rem]">{title}</h2><button type="button" onClick={close} aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-full bg-white/70 text-[#68424d] shadow-[0_4px_12px_rgba(58,34,44,.15)] transition hover:bg-white"><X className="size-4" /></button></div>{children}</section></div>, document.body);
+}
+
+function ZoomBox({ zoom, children }: { zoom: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const fix = useCallback(() => {
+    const el = ref.current, parent = el?.parentElement; if (!el || !parent) return;
+    el.style.width = '100%';
+    const st = getComputedStyle(parent), available = parent.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+    const pr = parent.getBoundingClientRect(), scale = parent.offsetWidth > 0 ? pr.width / parent.offsetWidth : 1, rendered = el.getBoundingClientRect().width;
+    if (available > 0 && rendered > 0 && scale > 0) { const ratio = rendered / (available * scale); if (Math.abs(ratio - 1) > 0.01) el.style.width = `${100 / ratio}%` }
+  }, []);
+  useLayoutEffect(() => { fix() }, [zoom, fix]);
+  useEffect(() => { const t = window.setTimeout(fix, 900); return () => window.clearTimeout(t) }, [zoom, fix]);
+  useEffect(() => { const parent = ref.current?.parentElement; if (!parent) return; const o = new ResizeObserver(fix); o.observe(parent); return () => o.disconnect() }, [fix]);
+  return <div ref={ref} style={{ zoom }}>{children}</div>;
+}
