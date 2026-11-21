@@ -126,11 +126,25 @@ export function LoginPage() {
         }
     }
 
-    function handleSocialLogin(provider: string) {
+    async function handleSocialLogin(provider: 'Google' | 'Facebook') {
         setError('');
-        setMessage(
-            `${provider} login will be available when we connect it later.`,
-        );
+        setMessage('');
+
+        if (provider === 'Facebook') {
+            setMessage('Facebook login will be available when we connect it later.');
+            return;
+        }
+
+        const { error: oauthError } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+                redirectTo: `${window.location.origin}/home`,
+            },
+        });
+
+        if (oauthError) {
+            setError(oauthError.message);
+        }
     }
 
     function handleForgotPassword() {
