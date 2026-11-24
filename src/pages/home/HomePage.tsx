@@ -415,7 +415,7 @@ export function HomePage() {
   };
 
   useEffect(() => {
-    if (isLoading || mascotInitializedRef.current) return;
+    if (isLoading || !name || mascotInitializedRef.current) return;
     mascotInitializedRef.current = true;
 
     const currentDate = new Date();
@@ -445,7 +445,6 @@ export function HomePage() {
 
     // مستخدم جديد (لسه ما خطّطش ولا عمل أي نشاط): تحية ترحيبية دايماً، ومفيش "I missed you"
     const isNewUser = dashboard !== null
-      && xp === 0
       && streak === 0
       && todayTotal === 0
       && monthTotal === 0
@@ -486,7 +485,7 @@ export function HomePage() {
         ? `Good afternoon${who}! Keep glowing.`
         : `Good evening${who}! Rest well, you tried.`;
     setMascotDisplay({ state: 'hello', message });
-  }, [isLoading, todayCompleted, todayTotal, streak]);
+  }, [isLoading, name, todayCompleted, todayTotal, streak]);
 
   useEffect(() => {
     const dialog = xpRulesOpen ? xpDialogRef.current : openedMessage ? messageDialogRef.current : null;
