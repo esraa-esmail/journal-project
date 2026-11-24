@@ -149,6 +149,12 @@ export function VisionBoardPage() {
     const [continueLeft, setContinueLeft] = useState<number | null>(null);
     // Width taken by the docked sidebar on large screens (0 on small screens).
     const [sidebarInset, setSidebarInset] = useState(0);
+    // Two-finger pinch on an image: the live size shows while the fingers are down and is saved when they lift.
+    const [pinchingId, setPinchingId] = useState<string | null>(null);
+    const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
+    const pinchStartRef = useRef<{ id: string; distance: number; x: number; y: number; width: number; height: number; element: HTMLElement; minScale: number; maxScale: number } | null>(null);
+    const pinchLatestRef = useRef<{ id: string; x: number; y: number; width: number; height: number } | null>(null);
+    const lastPinchEndRef = useRef(0);
 
     // an error message disappears by itself
     useEffect(() => {
@@ -510,6 +516,54 @@ export function VisionBoardPage() {
         ? Math.min(1, canvasSize.width / BOARD_REF_WIDTH, canvasSize.height / BOARD_REF_HEIGHT)
         : 1;
 
+    function handlePinchPointerDown(event: ReactPointerEvent<HTMLDivElement>, image: VisionImage, box: { x: number; y: number; width: number; height: number }) {
+        if (event.pointerType !== 'touch' || image.pending) return;
+        touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (touchPointersRef.current.size !== 2) return;
+        const [first, second] = Array.from(touchPointersRef.current.values());
+        const distance = Math.hypot(first.x - second.x, first.y - second.y);
+        if (distance < 10) return;
+        const minScale = Math.max(Math.round(96 * boardScale) / box.width, Math.round(88 * boardScale) / box.height);
+        const maxScale = Math.min((canvasSize.width - 16) / box.width, (canvasSize.height - 16) / box.height);
+        const element = event.currentTarget.closest('.vision-image') as HTMLElement | null;
+        if (!element) return;
+        pinchStartRef.current = { id: image.id, distance, ...box, element, minScale, maxScale: Math.max(minScale, maxScale) };
+        setPinchingId(image.id);
+    }
+
+    function handlePinchPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+        if (!touchPointersRef.current.has(event.pointerId)) return;
+        touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const start = pinchStartRef.current;
+        if (!start || touchPointersRef.current.size < 2) return;
+        const [first, second] = Array.from(touchPointersRef.current.values());
+        const distance = Math.hypot(first.x - second.x, first.y - second.y);
+        const scale = Math.min(start.maxScale, Math.max(start.minScale, distance / start.distance));
+        // no rounding while the fingers move (rounding makes the image jump by a pixel); it is rounded once when saved
+        const width = start.width * scale;
+        const height = start.height * scale;
+        // the image grows and shrinks around its own centre and never leaves the board
+        const x = Math.max(8, Math.min(start.x + (start.width - width) / 2, canvasSize.width - width - 8));
+        const y = Math.max(8, Math.min(start.y + (start.height - height) / 2, canvasSize.height - height - 8));
+        pinchLatestRef.current = { id: start.id, x, y, width, height };
+        // written straight to the element (no React re-render on every move), so the pinch stays smooth
+        start.element.style.width = `${width}px`;
+        start.element.style.height = `${height}px`;
+        start.element.style.transform = `translate(${x}px, ${y}px)`;
+    }
+
+    function handlePinchPointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
+        if (!touchPointersRef.current.delete(event.pointerId)) return;
+        if (touchPointersRef.current.size >= 2) return;
+        const latest = pinchLatestRef.current;
+        if (pinchStartRef.current) { lastPinchEndRef.current = Date.now(); setPinchingId(null); }
+        pinchStartRef.current = null;
+        pinchLatestRef.current = null;
+        if (latest) {
+            void updateImageSize(latest.id, Math.round(latest.width / boardScale), Math.round(latest.height / boardScale), Math.round(latest.x / boardScale), Math.round(latest.y / boardScale));
+        }
+    }
+
     return (
         <main
             onPointerDown={handleBackgroundPointerDown}
@@ -571,8 +625,7 @@ export function VisionBoardPage() {
                                     const displayWidth = Math.round(image.width * boardScale);
                                     const displayHeight = Math.round(image.height * boardScale);
                                     const displayX = hasCanvas ? Math.max(8, Math.min(Math.round(image.x * boardScale), canvasSize.width - displayWidth - 8)) : image.x;
-                                    const displayY = hasCanvas ? Math.max(8, Math.min(Math.round(image.y * boardScale), canvasSize.height - displayHeight - 8)) : image.y;
-                                    return (
+                                    const displayY = hasCanvas ? Math.max(8, Math.min(Math.round(image.y * boardScale), canvasSize.height - displayHeight - 8)) : image.y; return (
                                         <Rnd
                                             key={image.viewKey ?? image.id}
                                             bounds="parent"
@@ -584,9 +637,15 @@ export function VisionBoardPage() {
                                             maxHeight={hasCanvas ? canvasSize.height - 16 : undefined}
                                             minWidth={Math.round(96 * boardScale)}
                                             minHeight={Math.round(88 * boardScale)}
-                                            disableDragging={!selected || image.pending}
+                                            disableDragging={!selected || image.pending || pinchingId === image.id}
                                             onDragStart={() => { focusImage(image); bringImageToFront(image.id); }}
-                                            onDragStop={(_event, data) => { void updateImagePosition(image.id, Math.round(data.x / boardScale), Math.round(data.y / boardScale)); }}
+                                            // returning false cancels the one-finger drag while two fingers are pinching
+                                            onDrag={() => (pinchStartRef.current ? false : undefined)}
+                                            onDragStop={(_event, data) => {
+                                                // a finger that was dragging before the pinch started must not overwrite the pinched size/position
+                                                if (pinchStartRef.current || Date.now() - lastPinchEndRef.current < 400) return;
+                                                void updateImagePosition(image.id, Math.round(data.x / boardScale), Math.round(data.y / boardScale));
+                                            }}
                                             onResizeStart={() => { focusImage(image); bringImageToFront(image.id); }}
                                             onResizeStop={(_event, _direction, element, _delta, position) => { void updateImageSize(image.id, Math.round(element.offsetWidth / boardScale), Math.round(element.offsetHeight / boardScale), Math.round(position.x / boardScale), Math.round(position.y / boardScale)); }}
                                             enableResizing={selected && !image.pending ? { top: false, right: false, bottom: false, left: false, topLeft: true, topRight: true, bottomLeft: true, bottomRight: true } : false}
@@ -594,7 +653,13 @@ export function VisionBoardPage() {
                                             resizeHandleComponent={selected && !image.pending ? RESIZE_HANDLES : undefined}
                                             className={`vision-image border-4 bg-white ${selected ? 'border-[#c77d99]' : 'border-white'}`}
                                         >
-                                            <div className="group relative h-full w-full" onPointerDown={() => { focusImage(image); bringImageToFront(image.id); }}>
+                                            <div
+                                                className="group relative h-full w-full"
+                                                onPointerDown={(event) => { focusImage(image); bringImageToFront(image.id); handlePinchPointerDown(event, image, { x: displayX, y: displayY, width: displayWidth, height: displayHeight }); }}
+                                                onPointerMove={handlePinchPointerMove}
+                                                onPointerUp={handlePinchPointerEnd}
+                                                onPointerCancel={handlePinchPointerEnd}
+                                            >
                                                 <div className={`image-drag-area h-full w-full ${selected ? 'touch-none cursor-grab' : 'cursor-default'} overflow-hidden rounded-xl bg-[#f8eeeb] active:cursor-grabbing`}><img src={image.previewUrl} alt={image.name} decoding="async" className={`pointer-events-none h-full w-full object-contain transition-opacity ${image.pending ? 'opacity-70' : 'opacity-100'}`} draggable={false} /></div>
                                                 {!image.pending && (
                                                     <button type="button" onClick={(event) => { event.stopPropagation(); void removeImage(image.id); }} className={`image-action absolute right-2 top-2 grid size-9 place-items-center rounded-full transition hover:scale-105 ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`} aria-label={`Remove ${image.name}`}><Trash2 className="size-4" /></button>
@@ -614,6 +679,8 @@ export function VisionBoardPage() {
             </section>
 
             <style>{`
+                /* No page scroll on the Vision board (the rule disappears when the page is left) */
+                html, body, #root { height:100%; overflow:hidden !important; overscroll-behavior:none; }
                 .vision-home-theme {
                     isolation:isolate;
                     background-color:#fbf2f0;
