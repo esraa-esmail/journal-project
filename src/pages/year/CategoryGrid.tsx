@@ -6,7 +6,7 @@ import {
 } from 'react';
 import type { CSSProperties, FormEvent, PointerEvent as ReactPointerEvent } from 'react';
 
-import { Check, ChevronLeft, ChevronRight, Menu, Move, Plus, Target, Repeat2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Menu, Plus, Target, Repeat2, X } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Rnd } from 'react-rnd';
 import { supabase } from '../../lib/supabase';
@@ -73,24 +73,10 @@ type YearCache = {
     categories: Category[];
 };
 
-const CATEGORY_IMAGES: Record<CategoryImageKey, string> = {
-    health: '/screen.png',
-    career: '/career-and-work.png',
-    worship: '/screen copy.png',
-    'self-care': '/screen copy 2.png',
-    money: '/screen copy 3.png',
-    book: '/career-and-work.png',
-    star: '/screen copy 3.png',
-    leaf: '/screen.png',
-    new: '/screen.png',
-};
-
 // one place for the page-heading look: change the colour here (or per page) without touching the font
-const PAGE_HEADING_FONT = "'Chewy', 'Segoe Script', cursive";
+const PAGE_HEADING_FONT = "'Chewy', 'Baloo Bhaijaan 2', 'Segoe Script', cursive";
 const PAGE_HEADING_COLOR = '#a8667f'; // month name only
 const HOME_HEADING_COLOR = '#c96f91'; // exactly the Home card headings; used for the bubble names
-
-const BACKGROUND_IMAGE = '/year-planner-background.png';
 
 // the speech bubbles a category can wear; `tail` is the side its tail points to in the picture itself
 const SPEECH_BUBBLES: Array<{ src: string; tail: 'left' | 'right' }> = [
@@ -124,17 +110,6 @@ function bubbleSkinIndex(id: string) {
     for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
     return hash % SPEECH_BUBBLES.length;
 }
-
-const IMAGE_OPTIONS: CategoryImageKey[] = [
-    'health',
-    'career',
-    'worship',
-    'self-care',
-    'money',
-    'book',
-    'star',
-    'leaf',
-];
 
 // the six categories every month starts with, in this order
 const DEFAULT_CATEGORIES = [
@@ -225,6 +200,13 @@ function readYearCache(cacheKey: string): YearCache | null {
     }
 }
 
+// where the brain sits until the user moves it: centred at the bottom, under the two columns of bubbles
+function defaultBrainLayout(board: { w: number; h: number }): BubbleLayout {
+    const boxHeight = Math.min(board.h * 0.21, (board.w * 0.5) / 1.18);
+    const widthPct = ((boxHeight * 1.18) / board.w) * 100;
+    return { left: (100 - widthPct) / 2, top: Math.max(0, ((board.h - boxHeight - 6) / board.h) * 100), width: widthPct, rotation: 0 };
+}
+
 function statusLabel(goals: Goal[]) {
     if (goals.length === 0) return 'Not started';
     const done = goals.filter((goal) => goal.done).length;
@@ -284,28 +266,26 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const [categories, setCategories] = useState<Category[]>(cachedMonth?.categories ?? []);
     const [loadingMonth, setLoadingMonth] = useState(!cachedMonth);
     const [openId, setOpenId] = useState<string | null>(null);
-    const bubbleLayoutKey = `category-bubble-layout-v11-${selectedMonthKey}`;
+    const bubbleLayoutKey = `category-bubble-layout-v12-${selectedMonthKey}`;
     const [bubbleLayouts, setBubbleLayouts] = useState<Record<string, BubbleLayout>>(() => {
         try { return JSON.parse(localStorage.getItem(bubbleLayoutKey) ?? '{}') as Record<string, BubbleLayout>; }
         catch { return {}; }
     });
-    // set from the moment a second finger lands until a moment after the last one lifts, so <Rnd> never mistakes a pinch for a drag or a tap
-    const pinchLock = useRef(false);
-    const brainPinchLock = useRef(false);
     const dragStartPoint = useRef<{ x: number; y: number } | null>(null);
-    const brainLayoutKey = `mind-brain-layout-v1-${selectedMonthKey}`;
-    const [brainLayout, setBrainLayout] = useState<BubbleLayout>(() => {
-        try { return JSON.parse(localStorage.getItem(brainLayoutKey) ?? '{"left":35,"top":51,"width":30,"rotation":0}') as BubbleLayout; }
-        catch { return { left: 35, top: 51, width: 30, rotation: 0 }; }
+    const brainLayoutKey = `mind-brain-layout-v2-${selectedMonthKey}`;
+    // null = the user never moved the brain, so the default (bottom centre) is used and nothing is saved
+    const [savedBrainLayout, setSavedBrainLayout] = useState<BubbleLayout | null>(() => {
+        try { const raw = localStorage.getItem(brainLayoutKey); return raw ? JSON.parse(raw) as BubbleLayout : null; }
+        catch { return null; }
     });
-    const bubbleRotateState = useRef<{ id: string; centerX: number; centerY: number; startAngle: number; originalRotation: number; base: BubbleLayout } | null>(null);
-    const brainRotateState = useRef<{ centerX: number; centerY: number; startAngle: number; originalRotation: number } | null>(null);
-    // two-finger gestures: which fingers are down, and the starting numbers of the current pinch
-    const bubblePointers = useRef(new Map<number, { x: number; y: number }>());
-    const bubbleGestureId = useRef<string | null>(null);
-    const bubblePinch = useRef<{ id: string; d0: number; lastAngle: number; totalAngle: number; w0: number; rot0: number; cx: number; cy: number; base: BubbleLayout } | null>(null);
-    const brainPointers = useRef(new Map<number, { x: number; y: number }>());
-    const brainPinch = useRef<{ d0: number; lastAngle: number; totalAngle: number; w0: number; rot0: number; cxPct: number; cyPct: number } | null>(null);
+    // which bubble (or the brain, id '__brain') is selected: only the selected one shows its frame and its four resize dots, like an image on the Vision board
+    const [selectedId, setSelectedId] = useState<string | null>(null);
+    // a long press (about half a second, finger not moving) selects a bubble, like selecting a message in WhatsApp
+    const LONG_PRESS_MS = 450;
+    const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
+    const longPressFiredFor = useRef<string | null>(null);
+    const bubbleRotateState = useRef<{ id: string; element: HTMLElement; centerX: number; centerY: number; startAngle: number; originalRotation: number; latest: number; base: BubbleLayout } | null>(null);
+    const brainRotateState = useRef<{ element: HTMLElement; centerX: number; centerY: number; startAngle: number; originalRotation: number; latest: number } | null>(null);
     const [draggingBrain, setDraggingBrain] = useState(false);
     const [draggingId, setDraggingId] = useState<string | null>(null);
     const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -337,6 +317,23 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const [continueLeft, setContinueLeft] = useState<number | null>(null);
     const [sidebarInset, setSidebarInset] = useState(0);
 
+    useEffect(() => {
+        const blockMove = (event: TouchEvent) => {
+            const target = event.target as HTMLElement | null;
+            if (!target?.closest) return;
+            // only the board area, the header and the Continue button are locked; panels, calendar, lists and inputs scroll as usual
+            if (target.closest('.goal-scroll, .goal-side, .quick-add-card, input, textarea, select, [contenteditable]')) return;
+            if (target.closest('.planner-frame, .vision-header, .continue-section')) event.preventDefault();
+        };
+        const blockGesture = (event: Event) => event.preventDefault();
+        document.addEventListener('touchmove', blockMove, { passive: false });
+        document.addEventListener('gesturestart', blockGesture);
+        return () => {
+            document.removeEventListener('touchmove', blockMove);
+            document.removeEventListener('gesturestart', blockGesture);
+        };
+    }, []);
+
     // the month title uses the same Chewy font as the Home card headings: load it as soon as this page opens
     useEffect(() => {
         const id = 'chewy-font';
@@ -344,7 +341,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         const link = document.createElement('link');
         link.id = id;
         link.rel = 'stylesheet';
-        link.href = 'https://fonts.googleapis.com/css2?family=Chewy&display=swap';
+        link.href = 'https://fonts.googleapis.com/css2?family=Chewy&family=Baloo+Bhaijaan+2:wght@400;600&display=swap';
         document.head.appendChild(link);
     }, []);
 
@@ -628,8 +625,8 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         localStorage.setItem(bubbleLayoutKey, JSON.stringify(bubbleLayouts));
     }, [bubbleLayoutKey, bubbleLayouts]);
     useEffect(() => {
-        localStorage.setItem(brainLayoutKey, JSON.stringify(brainLayout));
-    }, [brainLayoutKey, brainLayout]);
+        if (savedBrainLayout) localStorage.setItem(brainLayoutKey, JSON.stringify(savedBrainLayout));
+    }, [brainLayoutKey, savedBrainLayout]);
     useEffect(() => {
         if (!openId) return;
         const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpenId(null); };
@@ -643,6 +640,10 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const bubbleTopCss = (layout: BubbleLayout) => `calc((100% - var(--u) * ${layout.width / 118}) * ${layout.top / 100})`;
     const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
     const [boardSize, setBoardSize] = useState({ w: 360, h: 700 });
+    const brainLayout: BubbleLayout = savedBrainLayout ?? defaultBrainLayout(boardSize);
+    function setBrainLayout(update: (current: BubbleLayout) => BubbleLayout) {
+        setSavedBrainLayout((previous) => update(previous ?? defaultBrainLayout(boardSize)));
+    }
     useEffect(() => {
         if (!boardEl) return;
         const measure = () => setBoardSize({ w: boardEl.clientWidth || 360, h: boardEl.clientHeight || 700 });
@@ -677,20 +678,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         return `rotate(${layout.rotation ?? 0}deg)${flip}`;
     }
 
-    async function moveCategoryToSlot(categoryId: string, targetIndex: number) {
-        const ordered = [...categories].sort((a, b) => a.position - b.position);
-        const fromIndex = ordered.findIndex((item) => item.id === categoryId);
-        if (fromIndex < 0 || fromIndex === targetIndex) return;
-        const [moved] = ordered.splice(fromIndex, 1);
-        ordered.splice(Math.max(0, Math.min(targetIndex, ordered.length)), 0, moved);
-        const next = ordered.map((item, index) => ({ ...item, position: index }));
-        updateCategories(() => next);
-        const results = await Promise.all(next.map((item) =>
-            supabase.from('monthly_categories').update({ position: item.position, updated_at: new Date().toISOString() }).eq('id', item.id),
-        ));
-        const failed = results.find((result) => result.error);
-        if (failed?.error) { setError(failed.error.message); void loadYear(); }
-    }
     // ---- moving and resizing: the very same <Rnd> the vision board uses ----
     // A bubble's saved layout stays in its old units (left/top = share of the free space, width = share of the board unit),
     // so everything saved before keeps working; these two helpers translate between that and the pixels <Rnd> wants.
@@ -715,141 +702,93 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         // `...current` keeps the rotation: moving or resizing never touches the angle
         setBubbleLayouts((previous) => ({ ...previous, [id]: { ...(previous[id] ?? bubbleLayout(id, index)), left, top, width } }));
     }
+    function cancelLongPress() {
+        if (!longPress.current) return;
+        window.clearTimeout(longPress.current.timer);
+        longPress.current = null;
+    }
+    function bubblePointerDown(event: ReactPointerEvent<HTMLElement>, id: string) {
+        if ((event.target as HTMLElement).closest('[data-category-action], [contenteditable], input, .bubble-rotate-handle')) return;
+        // pressing another bubble drops the selection of the previous one
+        if (selectedId && selectedId !== id) setSelectedId(null);
+        cancelLongPress();
+        longPress.current = {
+            x: event.clientX,
+            y: event.clientY,
+            timer: window.setTimeout(() => {
+                longPress.current = null;
+                longPressFiredFor.current = id;
+                setSelectedId(id);
+                navigator.vibrate?.(15);
+            }, LONG_PRESS_MS),
+        };
+    }
+    function bubblePointerMove(event: ReactPointerEvent<HTMLElement>) {
+        const press = longPress.current;
+        if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancelLongPress();
+    }
     function bubbleDragStart(id: string, box: { x: number; y: number }) {
-        if (pinchLock.current) return;
         dragStartPoint.current = { x: box.x, y: box.y };
         setDraggingId(id);
-    }
-    // a second finger cancels the one-finger drag, the pinch takes over
-    function bubbleDragGuard() {
-        return pinchLock.current ? false : undefined;
     }
     function bubbleDragStop(id: string, index: number, point: { x: number; y: number }, width: number) {
         const start = dragStartPoint.current;
         dragStartPoint.current = null;
-        if (pinchLock.current) return;
+        cancelLongPress();
         setDraggingId(null);
+        const justSelected = longPressFiredFor.current === id;
+        longPressFiredFor.current = null;
         if (start && Math.hypot(point.x - start.x, point.y - start.y) <= 4) {
-            // pressed and let go without moving: that is a tap, open its goals
-            openGoalPanel(id);
+            // pressed and let go without moving: a short tap opens the goals, a long press only selects
+            if (!justSelected) openGoalPanel(id);
             return;
         }
         commitBubbleBox(id, index, { x: point.x, y: point.y, width });
     }
 
-    // ---- touch gestures on a bubble ----
-    // One finger drags it (that is <Rnd>'s job). Two fingers on it: spreading or pinching resizes it, twisting rotates it, all around its own centre.
-    function turnBy(from: number, to: number) {
-        let delta = to - from;
-        while (delta > 180) delta -= 360;
-        while (delta < -180) delta += 360;
-        return delta;
+    // Turning writes the angle straight onto the element while the finger moves (no React render, no saving),
+    // and the final angle is saved once, when the finger lifts.
+    function angleFrom(centerX: number, centerY: number, event: ReactPointerEvent<HTMLElement>) {
+        return Math.atan2(event.clientY - centerY, event.clientX - centerX) * 180 / Math.PI;
     }
-    function bubblePointerDown(event: ReactPointerEvent<HTMLElement>, id: string, index: number) {
-        if (event.pointerType !== 'touch' || openId === id) return;
-        const excluded = (event.target as HTMLElement).closest('input, [contenteditable="true"], [data-category-action], .bubble-rotate-handle');
-        if (bubblePointers.current.size === 0) {
-            if (excluded) return;
-            bubbleGestureId.current = id;
-        } else if (bubbleGestureId.current !== id) {
-            return;
-        }
-        bubblePointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        event.currentTarget.setPointerCapture(event.pointerId);
-        if (bubblePointers.current.size === 2) startBubblePinch(id, index);
-    }
-    function startBubblePinch(id: string, index: number) {
-        if (!boardEl) return;
-        const [a, b] = [...bubblePointers.current.values()];
-        const layout = bubbleLayout(id, index);
-        const W = boardEl.clientWidth, H = boardEl.clientHeight;
-        const unit = Math.min(W, H * 0.9), room = 0;
-        const w0 = (layout.width / 100) * unit, h0 = w0 / 1.18;
-        const automatic = bubbleAutoRotation(id, index);
-        const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-        bubblePinch.current = {
-            id,
-            d0: Math.max(24, Math.hypot(b.x - a.x, b.y - a.y)),
-            lastAngle: angle,
-            totalAngle: 0,
-            w0: layout.width,
-            rot0: layout.rotation ?? automatic,
-            cx: (layout.left / 100) * (W - w0) + w0 / 2,
-            cy: room + (layout.top / 100) * (H - h0 - room) + h0 / 2,
-            base: layout,
-        };
-        pinchLock.current = true;
-        dragStartPoint.current = null;
-        setDraggingId(id);
-    }
-    function bubblePointerMove(event: ReactPointerEvent<HTMLElement>) {
-        if (bubblePointers.current.has(event.pointerId)) bubblePointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        const pinch = bubblePinch.current;
-        if (pinch && bubblePointers.current.size >= 2 && boardEl) {
-            const [a, b] = [...bubblePointers.current.values()];
-            const W = boardEl.clientWidth, H = boardEl.clientHeight;
-            const unit = Math.min(W, H * 0.9), room = 0;
-            const distance = Math.hypot(b.x - a.x, b.y - a.y);
-            const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-            pinch.totalAngle += turnBy(pinch.lastAngle, angle);
-            pinch.lastAngle = angle;
-            const maxWidth = Math.min((W / unit) * 100, (((H - room) * 1.18) / unit) * 100);
-            const width = Math.max(12, Math.min(maxWidth, pinch.w0 * (distance / pinch.d0)));
-            const w1 = (width / 100) * unit, h1 = w1 / 1.18;
-            const left = W - w1 > 1 ? Math.max(0, Math.min(100, ((pinch.cx - w1 / 2) / (W - w1)) * 100)) : 0;
-            const top = H - h1 - room > 1 ? Math.max(0, Math.min(100, ((pinch.cy - h1 / 2 - room) / (H - h1 - room)) * 100)) : 0;
-            const rotation = pinch.rot0 + pinch.totalAngle;
-            setBubbleLayouts((previous) => ({ ...previous, [pinch.id]: { ...(previous[pinch.id] ?? pinch.base), width, left, top, rotation } }));
-        }
-    }
-    function bubblePointerEnd(event: ReactPointerEvent<HTMLElement>) {
-        if (!bubblePointers.current.has(event.pointerId)) return;
-        bubblePointers.current.delete(event.pointerId);
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        if (bubblePinch.current && bubblePointers.current.size < 2) {
-            bubblePinch.current = null;
-            setDraggingId(null);
-        }
-        if (bubblePointers.current.size === 0) {
-            bubbleGestureId.current = null;
-            // <Rnd> hears the finger lift a moment after we do; keep ignoring it until then
-            window.setTimeout(() => { pinchLock.current = false; }, 90);
-        }
-    }
-    function bubblePointerCancel() {
-        bubblePointers.current.clear();
-        bubblePinch.current = null;
-        bubbleGestureId.current = null;
-        dragStartPoint.current = null;
-        setDraggingId(null);
-        window.setTimeout(() => { pinchLock.current = false; }, 90);
-    }
-
     function startBubbleRotate(event: ReactPointerEvent<HTMLButtonElement>, id: string, index: number) {
         event.preventDefault(); event.stopPropagation();
         const element = event.currentTarget.closest('.mind-bubble') as HTMLElement | null; if (!element) return;
         const rect = element.getBoundingClientRect(), centerX = rect.left + rect.width / 2, centerY = rect.top + rect.height / 2;
-        const startAngle = Math.atan2(event.clientY - centerY, event.clientX - centerX) * 180 / Math.PI;
         const layout = bubbleLayout(id, index);
-        const automatic = bubbleAutoRotation(id, index);
-        bubbleRotateState.current = { id, centerX, centerY, startAngle, originalRotation: layout.rotation ?? automatic, base: layout };
+        const originalRotation = layout.rotation ?? bubbleAutoRotation(id, index);
+        bubbleRotateState.current = { id, element, centerX, centerY, startAngle: angleFrom(centerX, centerY, event), originalRotation, latest: originalRotation, base: layout };
         event.currentTarget.setPointerCapture(event.pointerId);
     }
     function rotateBubble(event: ReactPointerEvent<HTMLButtonElement>) {
         const state = bubbleRotateState.current; if (!state) return;
-        const angle = Math.atan2(event.clientY - state.centerY, event.clientX - state.centerX) * 180 / Math.PI;
-        setBubbleLayouts(previous => ({ ...previous, [state.id]: { ...(previous[state.id] ?? state.base), rotation: state.originalRotation + angle - state.startAngle } }));
+        state.latest = state.originalRotation + angleFrom(state.centerX, state.centerY, event) - state.startAngle;
+        const current = state.element.style.getPropertyValue('--bubble-image-transform');
+        state.element.style.setProperty('--bubble-image-transform', current.replace(/rotate\([^)]*\)/, `rotate(${state.latest}deg)`));
     }
-    function finishBubbleRotate(event: ReactPointerEvent<HTMLButtonElement>) { bubbleRotateState.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }
+    function finishBubbleRotate(event: ReactPointerEvent<HTMLButtonElement>) {
+        const state = bubbleRotateState.current; bubbleRotateState.current = null;
+        if (state) setBubbleLayouts((previous) => ({ ...previous, [state.id]: { ...(previous[state.id] ?? state.base), rotation: state.latest } }));
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    }
     function startBrainRotate(event: ReactPointerEvent<HTMLButtonElement>) {
         event.preventDefault(); event.stopPropagation();
         const element = event.currentTarget.closest('.mind-brain') as HTMLElement | null; if (!element) return;
         const rect = element.getBoundingClientRect(), centerX = rect.left + rect.width / 2, centerY = rect.top + rect.height / 2;
-        brainRotateState.current = { centerX, centerY, startAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX) * 180 / Math.PI, originalRotation: brainLayout.rotation ?? 0 };
+        const originalRotation = brainLayout.rotation ?? 0;
+        brainRotateState.current = { element, centerX, centerY, startAngle: angleFrom(centerX, centerY, event), originalRotation, latest: originalRotation };
         event.currentTarget.setPointerCapture(event.pointerId);
     }
-    function rotateBrain(event: ReactPointerEvent<HTMLButtonElement>) { const state = brainRotateState.current; if (!state) return; const angle = Math.atan2(event.clientY - state.centerY, event.clientX - state.centerX) * 180 / Math.PI; setBrainLayout(current => ({ ...current, rotation: state.originalRotation + angle - state.startAngle })); }
-    function finishBrainRotate(event: ReactPointerEvent<HTMLButtonElement>) { brainRotateState.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }
+    function rotateBrain(event: ReactPointerEvent<HTMLButtonElement>) {
+        const state = brainRotateState.current; if (!state) return;
+        state.latest = state.originalRotation + angleFrom(state.centerX, state.centerY, event) - state.startAngle;
+        state.element.style.setProperty('--brain-rotation', `${state.latest}deg`);
+    }
+    function finishBrainRotate(event: ReactPointerEvent<HTMLButtonElement>) {
+        const state = brainRotateState.current; brainRotateState.current = null;
+        if (state) setBrainLayout((current) => ({ ...current, rotation: state.latest }));
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    }
 
     // ---- the brain moves and resizes with <Rnd> too ----
     const BRAIN_ASPECT = 1.18;
@@ -868,66 +807,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         // rotation is carried over untouched
         setBrainLayout((current) => ({ ...current, left, top, width }));
     }
-    function brainDragGuard() {
-        return brainPinchLock.current ? false : undefined;
-    }
-    // ---- touch gestures on the brain: one finger moves it (<Rnd>), two fingers pinch to resize and twist to rotate ----
-    function brainPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-        if (event.pointerType !== 'touch') return;
-        if (brainPointers.current.size === 0 && (event.target as HTMLElement).closest('[data-brain-rotate]')) return;
-        brainPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        event.currentTarget.setPointerCapture(event.pointerId);
-        if (brainPointers.current.size === 2 && boardEl) {
-            const [a, b] = [...brainPointers.current.values()];
-            const W = boardEl.clientWidth, H = boardEl.clientHeight;
-            const heightPct = ((brainLayout.width / 100) * W / 1.18 / H) * 100;
-            brainPinch.current = {
-                d0: Math.max(24, Math.hypot(b.x - a.x, b.y - a.y)),
-                lastAngle: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI,
-                totalAngle: 0,
-                w0: brainLayout.width,
-                rot0: brainLayout.rotation ?? 0,
-                cxPct: brainLayout.left + brainLayout.width / 2,
-                cyPct: brainLayout.top + heightPct / 2,
-            };
-            brainPinchLock.current = true;
-            setDraggingBrain(true);
-        }
-    }
-    function brainPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-        if (brainPointers.current.has(event.pointerId)) brainPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        const pinch = brainPinch.current;
-        if (pinch && brainPointers.current.size >= 2 && boardEl) {
-            const [a, b] = [...brainPointers.current.values()];
-            const W = boardEl.clientWidth, H = boardEl.clientHeight;
-            const distance = Math.hypot(b.x - a.x, b.y - a.y);
-            const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-            pinch.totalAngle += turnBy(pinch.lastAngle, angle);
-            pinch.lastAngle = angle;
-            const width = Math.max(8, Math.min(140, pinch.w0 * (distance / pinch.d0)));
-            const heightPct = ((width / 100) * W / 1.18 / H) * 100;
-            const left = Math.max(-width / 2, Math.min(100 - width / 2, pinch.cxPct - width / 2));
-            const top = Math.max(-heightPct / 2, Math.min(100 - heightPct / 2, pinch.cyPct - heightPct / 2));
-            setBrainLayout((current) => ({ ...current, width, left, top, rotation: pinch.rot0 + pinch.totalAngle }));
-        }
-    }
-    function brainPointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
-        if (!brainPointers.current.has(event.pointerId)) return;
-        brainPointers.current.delete(event.pointerId);
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        if (brainPinch.current && brainPointers.current.size < 2) {
-            brainPinch.current = null;
-            setDraggingBrain(false);
-        }
-        if (brainPointers.current.size === 0) window.setTimeout(() => { brainPinchLock.current = false; }, 90);
-    }
-    function brainPointerCancel() {
-        brainPointers.current.clear();
-        brainPinch.current = null;
-        setDraggingBrain(false);
-        window.setTimeout(() => { brainPinchLock.current = false; }, 90);
-    }
-
     // the dim layer outside the board leaves the board itself open (the board has its own dim layer under the chosen bubble)
     function spotStyle(): CSSProperties {
         const r = boardEl?.getBoundingClientRect();
@@ -947,8 +826,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             const img = bubble?.querySelector('img.mind-bubble-image') as HTMLImageElement | null;
             if (!bubble || !img || !img.naturalWidth) return null;
             const fx = getComputedStyle(bubble).getPropertyValue('--bubble-fx').trim();
-            const tint = getComputedStyle(bubble).getPropertyValue('--bubble-color').trim();
-            const tintOpacity = Number(getComputedStyle(bubble.querySelector('.mind-bubble-tint') as Element).opacity) || 0;
             const size = 64;
             const canvas = document.createElement('canvas');
             canvas.width = size; canvas.height = size;
@@ -966,15 +843,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             }
             if (!n) return null;
             r /= n; g /= n; b /= n;
-            const swatch = document.createElement('canvas').getContext('2d');
-            if (swatch) {
-                swatch.fillStyle = tint; const hex = swatch.fillStyle as string; const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex); if (m) {
-                    const t = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-                    r = r * (1 - tintOpacity) + r * (t[0] / 255) * tintOpacity;
-                    g = g * (1 - tintOpacity) + g * (t[1] / 255) * tintOpacity;
-                    b = b * (1 - tintOpacity) + b * (t[2] / 255) * tintOpacity;
-                }
-            }
             return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
         } catch {
             return null;
@@ -1049,7 +917,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         }
         void saveGoal(quickAdd.categoryId, text, quickAdd);
         setQuickAdd((current) => current ? { ...current, text: '' } : current);
-        quickInputRef.current?.focus();
+        quickInputRef.current?.focus({ preventScroll: true });
     }
 
     async function saveGoal(categoryId: string, textOverride?: string, config?: { itemType: 'goal' | 'habit'; scheduleType: 'daily' | 'specific_days' | 'times_per_week'; times: number; weekdays: number[] }) {
@@ -1276,37 +1144,13 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     function startCategoryRename(id: string) {
         const nameElement = document.getElementById(`bubble-name-${id}`);
         if (!nameElement) return;
-        nameElement.focus();
+        nameElement.focus({ preventScroll: true });
         const selection = window.getSelection();
         if (selection) {
             const range = document.createRange();
             range.selectNodeContents(nameElement);
             selection.removeAllRanges();
             selection.addRange(range);
-        }
-    }
-
-    async function setCategoryImage(
-        id: string,
-        image: CategoryImageKey,
-    ) {
-        updateCategories((current) =>
-            current.map((category) =>
-                category.id === id ? { ...category, image } : category,
-            ),
-        );
-
-        const { error: updateError } = await supabase
-            .from('monthly_categories')
-            .update({
-                image_key: image,
-                updated_at: new Date().toISOString(),
-            })
-            .eq('id', id);
-
-        if (updateError) {
-            setError(updateError.message);
-            void loadYear();
         }
     }
 
@@ -1346,6 +1190,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
 
         setBubbleLayouts((previous) => ({ ...previous, [newCategory.id]: { left: 78, top: 8, width: 42 } }));
         updateCategories((current) => [...current, newCategory]);
+        setSelectedId(newCategory.id);
         window.setTimeout(() => startCategoryRename(newCategory.id), 120);
     }
 
@@ -1371,7 +1216,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     function openOverviewFromSidebar() {
-        const previous = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1); const key = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}`;
         setOverviewSignal(value => value + 1);
     }
 
@@ -1411,36 +1255,36 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
 
     // two tidy columns (left and right), three rows, all the same size
     const thoughtBubblePositions = [
-        { left: '3%', top: '0%', width: '42%', color: '#f8dfe7', delay: '0ms', imageTransform: 'none', drift: '-5px' },
-        { left: '97%', top: '0%', width: '42%', color: '#e6e0f3', delay: '90ms', imageTransform: 'none', drift: '-7px' },
-        { left: '3%', top: '33%', width: '42%', color: '#dfece3', delay: '180ms', imageTransform: 'none', drift: '-4px' },
-        { left: '97%', top: '33%', width: '42%', color: '#f3e1cf', delay: '270ms', imageTransform: 'none', drift: '-6px' },
-        { left: '3%', top: '66%', width: '42%', color: '#f2d9dc', delay: '360ms', imageTransform: 'none', drift: '-5px' },
-        { left: '97%', top: '66%', width: '42%', color: '#e4ecda', delay: '450ms', imageTransform: 'none', drift: '-4px' },
-        { left: '50%', top: '100%', width: '42%', color: '#eadfd5', delay: '540ms', imageTransform: 'none', drift: '-6px' },
+        { left: '3%', top: '0%', width: '42%', color: '#f8dfe7', delay: '0ms', imageTransform: 'none' },
+        { left: '97%', top: '0%', width: '42%', color: '#e6e0f3', delay: '90ms', imageTransform: 'none' },
+        { left: '3%', top: '33%', width: '42%', color: '#dfece3', delay: '180ms', imageTransform: 'none' },
+        { left: '97%', top: '33%', width: '42%', color: '#f3e1cf', delay: '270ms', imageTransform: 'none' },
+        { left: '3%', top: '66%', width: '42%', color: '#f2d9dc', delay: '360ms', imageTransform: 'none' },
+        { left: '97%', top: '66%', width: '42%', color: '#e4ecda', delay: '450ms', imageTransform: 'none' },
+        { left: '50%', top: '100%', width: '42%', color: '#eadfd5', delay: '540ms', imageTransform: 'none' },
     ];
     useEffect(() => {
         if (!openId || !goalsDialogRef.current) return;
         const dialog = goalsDialogRef.current;
         const selector = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
         const items = () => Array.from(dialog.querySelectorAll<HTMLElement>(selector));
-        window.requestAnimationFrame(() => (items()[0] ?? dialog).focus());
+        window.requestAnimationFrame(() => (items()[0] ?? dialog).focus({ preventScroll: true }));
         const handle = (event: KeyboardEvent) => {
             if (event.key === 'Escape') { event.preventDefault(); setOpenId(null); return; }
             if (event.key !== 'Tab') return;
             const list = items(); if (!list.length) { event.preventDefault(); return; }
             const first = list[0], last = list[list.length - 1];
-            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus({ preventScroll: true }); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus({ preventScroll: true }); }
         };
         document.addEventListener('keydown', handle);
-        return () => { document.removeEventListener('keydown', handle); window.requestAnimationFrame(() => lastBubbleFocusRef.current?.focus()); };
+        return () => { document.removeEventListener('keydown', handle); window.requestAnimationFrame(() => lastBubbleFocusRef.current?.focus({ preventScroll: true })); };
     }, [openId]);
 
     const openCategory = categories.find((category) => category.id === openId) ?? null;
     return (
         <main
-            className="month-shell relative grid h-dvh w-full max-w-full max-h-dvh min-h-0 grid-rows-[minmax(0,1fr)] gap-[6px] overflow-hidden px-4 pb-0 pt-2 text-[#493038] sm:px-6"
+            className="month-shell fixed inset-0 isolate grid h-dvh w-full min-h-0 grid-rows-[minmax(0,1fr)] gap-[6px] overflow-clip px-2 py-[6px] text-[#493038] sm:px-6 sm:py-2 lg:pb-[80px]"
             style={{
                 ...(sidebarInset ? { paddingLeft: sidebarInset + 32 } : {}),
                 backgroundColor: '#f8e8eb',
@@ -1448,137 +1292,102 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
                 backgroundRepeat: 'no-repeat',
-                backgroundAttachment: 'fixed',
             }}
         >
             <style>{`
+                /* ---------- page: never scrolls (same as the Vision board) ---------- */
+                html, body, #root { height:100%; overflow:hidden !important; overscroll-behavior:none; } /* !important on purpose: beats the app's global styles, exactly like the Vision board */
+                .vision-header { gap:8px; }
+                @media (max-width:639px) { .vision-header { padding:2px 4px; } }
+                .month-title-group { height:44px; position:relative; left:-10px; }
+                .month-title-group > button { align-self:center; }
+                .month-title-text { font-size:1.25rem; line-height:1; top:.3em; }
+                @media (min-width:640px) { .month-title-text { font-size:1.6rem; } }
+
+                /* ---------- the card the bubbles live on (same size as the Vision board card) ---------- */
+                .planner-frame { position:absolute; inset:0; border-radius:32px; border:1px solid rgba(255,255,255,.7); background:rgba(255,255,255,.2); box-shadow:0 18px 45px rgba(91,39,52,.12); overflow:hidden; overflow:clip; transform-origin:left center; animation:monthPageTurn 820ms cubic-bezier(.22,.8,.25,1) both; }
+                .planner-frame:has(.mind-bubble-expanded) { background:rgba(58,34,44,.16); }
+                .mind-map-board { position:absolute; inset:0; isolation:isolate; container-type:size; --u:min(100cqw,90cqh); }
+                @media (min-width:1024px) { .mind-map-board { bottom:28px; } }
+                @media (pointer:coarse) { .planner-frame { animation:none; } }
                 @keyframes monthPageTurn {
-                    0% { opacity: 0; transform: perspective(1100px) rotateY(-13deg) translateX(44px) scale(.97); filter: blur(3px); }
-                    58% { opacity: 1; transform: perspective(1100px) rotateY(2deg) translateX(-4px) scale(1.005); filter: blur(0); }
-                    100% { opacity: 1; transform: none; filter: none; }
-                }
-                @keyframes inputFlyIn {
-                    0% { opacity: 0; transform: translate3d(0, 80px, 0) scale(.4) rotate(-12deg); }
-                    55% { opacity: 1; transform: translate3d(0, -16px, 0) scale(1.1) rotate(4deg); }
-                    78% { opacity: 1; transform: translate3d(0, 5px, 0) scale(.97) rotate(-1deg); }
-                    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0); }
-                }
-                .month-shell{isolation:isolate;overflow:hidden!important}.month-title-group{height:44px;position:relative;left:-10px}.month-title-group>button{align-self:center}.month-title-text{font-size:1.25rem;line-height:1!important;top:.3em}@media(min-width:640px){.month-title-text{font-size:1.6rem}}.month-bottom-gap{padding-bottom:clamp(3.5rem,7.5vh,4.75rem)}.planner-frame{position:absolute;inset:0;width:100%;height:100%;min-height:0;border-radius:32px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.2);overflow:hidden}.mind-map-board{position:absolute;inset:0;height:100%;background:transparent;isolation:isolate;container-type:size;--u:min(100cqw,90cqh)}.bubble-resize-handle{position:absolute!important;right:0!important;bottom:0!important;z-index:40!important;width:42%!important;height:42%!important;min-width:64px!important;min-height:64px!important;max-width:110px!important;max-height:110px!important;padding:0!important;border:0!important;background:transparent!important;opacity:.001!important;cursor:nwse-resize!important;touch-action:none!important;pointer-events:auto!important;overflow:visible!important}.mind-bubble.is-dragging{animation:none!important}.mind-bubble{position:absolute;display:grid;place-items:center;aspect-ratio:1.18/1;isolation:isolate;cursor:grab;touch-action:none;animation:bubbleFloatIn .7s cubic-bezier(.18,.85,.25,1) both,bubbleDrift 5.8s 1s ease-in-out infinite}.mind-bubble-image{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:contain;pointer-events:none;transform:var(--bubble-image-transform);filter:none}.mind-bubble-tint{position:absolute;inset:0;z-index:-1;background:var(--bubble-color);opacity:.72;mix-blend-mode:multiply;pointer-events:none;transform:var(--bubble-image-transform);transform-origin:center;-webkit-mask-image:var(--bubble-mask);mask-image:var(--bubble-mask);-webkit-mask-size:contain;mask-size:contain;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}.mind-bubble>button,.mind-bubble>.bubble-content{position:relative;z-index:2;width:74%;max-height:62%;overflow:hidden}.mind-bubble>.bubble-resize-handle{position:absolute!important;width:42%!important;height:42%!important;max-height:110px!important;overflow:visible!important}.mind-bubble:hover{z-index:18}.mind-bubble.is-dragging{z-index:60;opacity:.9;animation:none}.mind-bubble-expanded{position:fixed!important;left:50%!important;top:50%!important;width:min(94vw,820px)!important;height:min(82vh,680px)!important;z-index:70!important;transform:translate(-50%,-50%)!important;animation:bubbleExpand .48s cubic-bezier(.2,.84,.24,1) both!important;cursor:default!important}.mind-bubble-expanded .mind-bubble-image{width:100%;height:100%;object-fit:fill;transform:none!important}.mind-bubble-expanded .mind-bubble-tint{inset:0;border-radius:0;transform:none!important;-webkit-mask-size:100% 100%;mask-size:100% 100%;opacity:.6}.mind-bubble-expanded>button{opacity:0;pointer-events:none}@keyframes bubbleExpand{from{opacity:.72;transform:translate(-50%,-50%) scale(.18)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}.category-focus{animation:categoryGrow .38s cubic-bezier(.2,.85,.28,1) both}@keyframes categoryGrow{from{opacity:.55;transform:translateY(18vh) scale(.45)}to{opacity:1;transform:translateY(0) scale(1)}}.mind-brain{position:absolute;left:50%;bottom:2%;z-index:3;width:calc(var(--u) * .41);max-width:none;transform:translateX(-50%);pointer-events:none;filter:drop-shadow(0 17px 24px rgba(81,46,58,.14));animation:brainRise .9s .15s ease both,brainFloat 4.2s 1.05s ease-in-out infinite}.mind-brain img{display:block;width:100%;height:auto;object-fit:contain}@keyframes bubbleFloatIn{from{opacity:0;transform:translateY(34px) scale(.72)}to{opacity:1;transform:translateY(0) scale(1)}}@keyframes bubbleDrift{0%,100%{margin-top:0}50%{margin-top:var(--bubble-drift)}}@keyframes brainRise{from{opacity:0;transform:translate(-50%,35px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}@keyframes brainFloat{0%,100%{transform:translate(-50%,0) rotate(-.7deg)}50%{transform:translate(-50%,-8px) rotate(.7deg)}}@media(max-width:639px){.mind-bubble button{min-height:0!important;padding:.45rem .3rem!important}.mind-bubble .bubble-resize-handle{min-width:64px!important;min-height:64px!important;max-width:96px!important;max-height:96px!important;padding:0!important}.mind-bubble p{font-size:clamp(.48rem,1.65cqw,.78rem)!important}}.mind-bubble{min-height:0!important}.mind-bubble>.bubble-face{min-height:0!important;padding:calc(var(--u) * .0216) calc(var(--u) * .0144)!important}.mind-bubble .bubble-name{font-size:calc(var(--u) * .0295)!important;line-height:1.05!important}.mind-bubble .bubble-status{font-size:calc(var(--u) * .0225)!important;margin-top:calc(var(--u) * .006)!important}.mind-bubble .bubble-progress{height:calc(var(--u) * .018)!important;margin-top:calc(var(--u) * .024)!important}.bubble-resize-handle{position:absolute!important;right:0!important;bottom:0!important;z-index:40!important;width:42%!important;height:42%!important;min-width:64px!important;min-height:64px!important;max-width:110px!important;max-height:110px!important;padding:0!important;border:0!important;background:transparent!important;opacity:.001!important;cursor:nwse-resize!important;touch-action:none!important;pointer-events:auto!important;overflow:visible!important}.mind-bubble.is-dragging{animation:none!important}.mind-bubble{position:absolute;display:grid;place-items:center;aspect-ratio:1.18/1;isolation:isolate;cursor:grab;touch-action:none;animation:bubbleFloatIn .7s cubic-bezier(.18,.85,.25,1) both,bubbleDrift 5.8s 1s ease-in-out infinite}.mind-bubble-image{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:contain;pointer-events:none;transform:var(--bubble-image-transform);filter:none}.mind-bubble-tint{position:absolute;inset:0;z-index:-1;background:var(--bubble-color);opacity:.72;mix-blend-mode:multiply;pointer-events:none;transform:var(--bubble-image-transform);transform-origin:center;-webkit-mask-image:var(--bubble-mask);mask-image:var(--bubble-mask);-webkit-mask-size:contain;mask-size:contain;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}.mind-bubble>button,.mind-bubble>.bubble-content{position:relative;z-index:2;width:74%;max-height:62%;overflow:hidden}.mind-bubble>.bubble-resize-handle{position:absolute!important;width:42%!important;height:42%!important;max-height:110px!important;overflow:visible!important}.mind-bubble:hover{z-index:18}.mind-bubble.is-dragging{z-index:60;opacity:.9;animation:none}.mind-bubble-expanded{position:fixed!important;left:50%!important;top:50%!important;width:min(94vw,820px)!important;height:min(82vh,680px)!important;z-index:70!important;transform:translate(-50%,-50%)!important;animation:bubbleExpand .48s cubic-bezier(.2,.84,.24,1) both!important;cursor:default!important}.mind-bubble-expanded .mind-bubble-image{width:100%;height:100%;object-fit:fill;transform:none!important}.mind-bubble-expanded .mind-bubble-tint{inset:0;border-radius:0;transform:none!important;-webkit-mask-size:100% 100%;mask-size:100% 100%;opacity:.6}.mind-bubble-expanded>button{opacity:0;pointer-events:none}@keyframes bubbleExpand{from{opacity:.72;transform:translate(-50%,-50%) scale(.18)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}.category-focus{animation:categoryGrow .38s cubic-bezier(.2,.85,.28,1) both}@keyframes categoryGrow{from{opacity:.55;transform:translateY(18vh) scale(.45)}to{opacity:1;transform:translateY(0) scale(1)}}.mind-brain{position:absolute;left:50%;bottom:2%;z-index:3;width:calc(var(--u) * .41);max-width:none;transform:translateX(-50%);pointer-events:none;filter:drop-shadow(0 17px 24px rgba(81,46,58,.14));animation:brainRise .9s .15s ease both,brainFloat 4.2s 1.05s ease-in-out infinite}.mind-brain img{display:block;width:100%;height:auto;object-fit:contain}@keyframes bubbleFloatIn{from{opacity:0;transform:translateY(34px) scale(.72)}to{opacity:1;transform:translateY(0) scale(1)}}@keyframes bubbleDrift{0%,100%{margin-top:0}50%{margin-top:var(--bubble-drift)}}@keyframes brainRise{from{opacity:0;transform:translate(-50%,35px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}@keyframes brainFloat{0%,100%{transform:translate(-50%,0) rotate(-.7deg)}50%{transform:translate(-50%,-8px) rotate(.7deg)}}@media(max-width:639px){.mind-bubble{min-height:0!important}.mind-bubble button{min-height:0!important;padding:.45rem .3rem!important}.mind-bubble .bubble-resize-handle{min-width:64px!important;min-height:64px!important;max-width:96px!important;max-height:96px!important;padding:0!important}.mind-bubble [contenteditable]{font-size:clamp(.62rem,2.9cqw,1rem)!important;line-height:1.05!important}.mind-bubble p{font-size:clamp(.48rem,1.65cqw,.78rem)!important}.mind-brain{width:41%;max-width:none;bottom:2%}}.mind-brain.mind-brain-custom{bottom:auto;width:var(--brain-width);left:var(--brain-left);top:var(--brain-top);transform:none;animation:none;pointer-events:auto;cursor:grab;touch-action:none}.mind-brain.mind-brain-custom.is-dragging{cursor:grabbing;z-index:55}.brain-resize-handle{position:absolute;right:0;bottom:0;z-index:60;width:34%;height:34%;min-width:54px;min-height:54px;border:0;background:transparent;opacity:.01;cursor:nwse-resize;touch-action:none}.mind-brain.mind-brain-custom img{pointer-events:none;user-select:none;transform:rotate(var(--brain-rotation));transform-origin:center}.bubble-rotate-handle,.brain-rotate-handle{position:absolute;left:0;top:0;z-index:62;width:32%;height:32%;min-width:52px;min-height:52px;border:0;background:transparent;opacity:.01;cursor:grab;touch-action:none}.bubble-rotate-handle:active,.brain-rotate-handle:active{cursor:grabbing}
-                .mind-bubble{user-select:none;-webkit-user-select:none;filter:drop-shadow(0 5px 4px rgba(71,42,49,.38)) drop-shadow(0 18px 16px rgba(71,42,49,.42));will-change:left,top,width}
-                .mind-bubble.is-dragging,.mind-bubble:has(.bubble-resize-handle:active),.mind-bubble:has(.bubble-rotate-handle:active){animation:none!important;filter:drop-shadow(0 8px 6px rgba(71,42,49,.42)) drop-shadow(0 24px 20px rgba(71,42,49,.46))}
-                .mind-bubble:hover,.mind-bubble:has(.bubble-resize-handle:active),.mind-bubble:has(.bubble-rotate-handle:active){animation-play-state:paused!important}
-                .mind-brain.mind-brain-custom{user-select:none;-webkit-user-select:none;filter:drop-shadow(0 6px 5px rgba(110,50,69,.36)) drop-shadow(0 20px 18px rgba(110,50,69,.4));will-change:left,top,width}
-                .mind-brain.mind-brain-custom img{animation:brainCustomFloat 4s ease-in-out infinite;will-change:transform}
-                .mind-brain.mind-brain-custom:hover img,.mind-brain.mind-brain-custom.is-dragging img,.mind-brain.mind-brain-custom:has(button:active) img{animation-play-state:paused!important}
-                @keyframes bubbleSoftFloat{0%,100%{translate:0 0}50%{translate:0 -9px}}
-                @keyframes brainCustomFloat{0%,100%{transform:rotate(var(--brain-rotation)) translateY(0)}50%{transform:rotate(var(--brain-rotation)) translateY(-10px)}}
-                .mind-bubble .bubble-resize-handle,.mind-bubble .bubble-rotate-handle,.mind-brain .brain-resize-handle,.mind-brain .brain-rotate-handle{position:absolute!important;width:38px!important;height:38px!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;padding:0!important;border:2px solid #fff!important;border-radius:50%!important;background-color:rgba(201,111,145,.94)!important;background-repeat:no-repeat!important;background-position:center!important;background-size:20px 20px!important;box-shadow:0 3px 10px rgba(86,45,58,.38)!important;opacity:0!important;pointer-events:none!important;transition:opacity .18s ease,transform .15s ease;touch-action:none!important;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;z-index:62!important;overflow:visible!important}
-                .mind-bubble .bubble-resize-handle,.mind-brain .brain-resize-handle{right:9%!important;bottom:7%!important;left:auto!important;top:auto!important;cursor:nwse-resize!important;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/></svg>")!important}
-                .mind-bubble .bubble-rotate-handle,.mind-brain .brain-rotate-handle{left:9%!important;top:7%!important;right:auto!important;bottom:auto!important;cursor:grab!important;background-color:rgba(143,120,159,.94)!important;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5'/></svg>")!important}
-                .mind-brain .brain-resize-handle{right:3%!important;bottom:3%!important}.mind-brain .brain-rotate-handle{left:3%!important;top:3%!important}
-                .mind-bubble .bubble-resize-handle,.mind-bubble .bubble-rotate-handle,.mind-brain .brain-resize-handle,.mind-brain .brain-rotate-handle{width:30px!important;height:30px!important;border:0!important;background-color:rgba(255,250,250,.95)!important;background-size:16px 16px!important;box-shadow:0 3px 10px rgba(91,39,52,.28)!important}
-                .mind-bubble .bubble-resize-handle,.mind-brain .brain-resize-handle{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23744653' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/></svg>")!important}
-                .mind-bubble .bubble-rotate-handle,.mind-brain .brain-rotate-handle{background-color:rgba(255,250,250,.95)!important;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23744653' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5'/></svg>")!important}
-                .mind-bubble:hover .bubble-resize-handle,.mind-bubble:hover .bubble-rotate-handle,.mind-brain:hover .brain-resize-handle,.mind-brain:hover .brain-rotate-handle,.mind-bubble.is-dragging .bubble-resize-handle,.mind-bubble.is-dragging .bubble-rotate-handle{opacity:1!important;pointer-events:auto!important}
-                .mind-bubble .bubble-resize-handle:hover,.mind-bubble .bubble-rotate-handle:hover,.mind-brain .brain-resize-handle:hover,.mind-brain .brain-rotate-handle:hover{background-color:#fff!important;transform:scale(1.12)}
-                .mind-bubble .bubble-resize-handle:active,.mind-bubble .bubble-rotate-handle:active,.mind-brain .brain-resize-handle:active,.mind-brain .brain-rotate-handle:active{transform:scale(1.18)}
-                .mind-bubble-expanded .bubble-resize-handle,.mind-bubble-expanded .bubble-rotate-handle{display:none!important}
-                .mind-bubble.mind-bubble-expanded{filter:drop-shadow(0 14px 28px rgba(71,42,49,.26))!important;opacity:1!important}
-                .planner-frame:has(.mind-bubble-expanded){background:rgba(58,34,44,.16)}
-                .planner-frame:has(.mind-bubble-expanded) .mind-bubble:not(.mind-bubble-expanded),.planner-frame:has(.mind-bubble-expanded) .mind-brain{opacity:.28;filter:blur(3px);pointer-events:none}
-                .goal-scroll{scrollbar-width:thin;scrollbar-color:#c99aab transparent}
-                .bubble-actions{gap:4px}.bubble-actions button{width:28px;height:28px}
-                .goal-side-backdrop{background:transparent!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-                .goal-side{position:absolute;display:flex;flex-direction:column;overflow:hidden;border-radius:28px;border:0;box-shadow:0 34px 90px rgba(35,18,24,.78),0 12px 34px rgba(58,34,44,.58),inset 0 1px 0 rgba(255,255,255,.36);animation:goalSideIn .26s cubic-bezier(.2,.85,.28,1) both}
-                .goal-side[data-side=right]{--side-from:-14px;transform-origin:left center}
-                .goal-side[data-side=left]{--side-from:14px;transform-origin:right center}
-                .goal-side .goal-line{padding:5px 0!important}
-                .goal-quick{position:absolute;display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:rgba(255,250,250,.97);box-shadow:0 10px 30px rgba(58,34,44,.38);animation:quickPop .22s cubic-bezier(.2,.85,.28,1) both}
-                .goal-flyer{position:fixed;z-index:2147483002;max-width:180px;padding:5px 12px;border-radius:999px;background:#fffafa;color:#533b3d;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 16px rgba(91,39,52,.3);pointer-events:none;transform:translate(-50%,-50%);animation:goalFly .75s cubic-bezier(.5,0,.75,.45) forwards}
-                .mind-bubble.is-receiving .mind-bubble-image,.mind-bubble.is-receiving .mind-bubble-tint{animation:bubbleGulp .42s ease}
-                @keyframes sideFade{from{opacity:0}to{opacity:1}}
-                @keyframes goalSideIn{from{opacity:0;transform:translateX(var(--side-from,-14px)) scale(.92)}to{opacity:1;transform:none}}
-                @keyframes quickPop{from{opacity:0;transform:translateY(-6px) scale(.88)}to{opacity:1;transform:none}}
-                @keyframes goalFly{0%{opacity:1;transform:translate(-50%,-50%) scale(1)}15%{opacity:1;transform:translate(-50%,-50%) translateY(-10px) scale(1.04)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) translate(var(--fly-x),var(--fly-y)) scale(.1)}}
-                @keyframes bubbleGulp{0%,100%{scale:1}40%{scale:1.07}}
-                @media (prefers-reduced-motion: reduce){.goal-flyer{display:none}}
-                /* ---- <Rnd> frames: the same mover/resizer as the vision board; the picture and its angle live inside the frame ---- */
-                .mind-rnd{touch-action:none}
-                .mind-rnd-bubble:hover{z-index:18!important}
-                .mind-rnd-bubble>.mind-bubble{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;margin:0!important;container-type:inline-size;will-change:auto}
-                .mind-rnd-brain>.mind-brain.mind-brain-custom{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;will-change:auto}
-                .mind-rnd-brain>.mind-brain.mind-brain-custom img{width:100%;height:100%;object-fit:contain}
-                .rnd-dot{display:block;width:30px;height:30px;border-radius:50%;background:rgba(255,250,250,.95) center/16px 16px no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23744653' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/></svg>");box-shadow:0 3px 10px rgba(91,39,52,.28);transition:transform .15s ease}
-                .rnd-resize-handle{z-index:62!important;opacity:0;pointer-events:none;transition:opacity .18s ease;touch-action:none;cursor:nwse-resize!important}
-                .mind-rnd:hover .rnd-resize-handle,.mind-rnd:has(.is-dragging) .rnd-resize-handle,.rnd-resize-handle:active{opacity:1;pointer-events:auto}
-                .rnd-resize-handle:hover .rnd-dot{background-color:#fff;transform:scale(1.12)}
-                @media(hover:none),(pointer:coarse){.rnd-resize-handle{display:none!important}}
-                .goal-line,.goal-line:hover{background:transparent!important;box-shadow:none!important;border-radius:0!important;border:0!important;border-bottom:1px solid rgba(201,163,173,.35)!important;padding:3px 0!important;margin:0!important}
-                .goal-line:last-child{border-bottom:0!important}
-                .goal-list{gap:0!important}
-                .gesture-hint{display:none}
-                @media(hover:none),(pointer:coarse){
-                    .mind-bubble .bubble-resize-handle,.mind-bubble .bubble-rotate-handle,.mind-brain .brain-resize-handle,.mind-brain .brain-rotate-handle{display:none!important}
-                    .mind-bubble,.mind-brain.mind-brain-custom{touch-action:none!important}
-                    .gesture-hint{display:block;position:absolute;left:50%;bottom:10px;z-index:80;transform:translateX(-50%);padding:7px 15px;border-radius:999px;background:rgba(255,250,250,.94);color:#744653;font-size:11.5px;font-weight:600;white-space:nowrap;box-shadow:0 4px 14px rgba(91,39,52,.24);pointer-events:none;animation:gestureHintFade 8s ease forwards}
-                }
-                @keyframes gestureHintFade{0%,70%{opacity:1}100%{opacity:0;visibility:hidden}}
-                .mind-bubble .bubble-name{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;text-wrap:balance}.bubble-progress-top{position:absolute;left:22%;right:22%;top:auto;bottom:calc(100% - 6%);z-index:3;height:calc(var(--u) * .017);min-height:6px;border-radius:999px;background:rgba(255,255,255,.78);box-shadow:inset 0 0 0 1px rgba(100,52,72,.2),0 1px 3px rgba(100,52,72,.15);overflow:hidden;pointer-events:none}.bubble-progress-top>span{display:block;height:100%;border-radius:999px;transition:width .5s ease}.mind-bubble-expanded .bubble-progress-top{display:none}.bubble-actions{position:absolute;top:4%;right:4%;z-index:45;display:flex;gap:6px;opacity:0;transition:opacity .2s ease;pointer-events:none}.mind-bubble:hover .bubble-actions,.mind-bubble:focus-within .bubble-actions{opacity:1;pointer-events:auto}.bubble-actions button{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,250,250,.95);color:#744653;box-shadow:0 3px 10px rgba(91,39,52,.28);cursor:pointer;transition:transform .15s ease,background .15s ease}.bubble-actions button:hover{transform:scale(1.12);background:#fff}.bubble-actions button.bubble-action-delete{color:#a64550}.mind-bubble-expanded .bubble-actions{display:none}@media(hover:none){.bubble-actions{opacity:1;pointer-events:auto}}
-                @media (max-width:639px) {
-                    .month-shell { padding:6px 8px; }
-                    .vision-header { flex-wrap:nowrap; gap:8px; padding:2px 4px; }
-                    .vision-header > div:last-child { width:auto; margin-left:auto; flex:none; }
-                }
-                /* ---- bubble content: everything sits inside the speech bubble, centred, scaled by that bubble's own width (--b) ---- */
-                .mind-bubble{filter:drop-shadow(0 2px 2px rgba(71,42,49,.2)) drop-shadow(0 9px 9px rgba(71,42,49,.2))!important}
-                .mind-bubble.is-dragging,.mind-bubble:has(.bubble-resize-handle:active),.mind-bubble:has(.bubble-rotate-handle:active){filter:drop-shadow(0 4px 4px rgba(71,42,49,.24)) drop-shadow(0 16px 14px rgba(71,42,49,.26))!important}
-                .mind-bubble>.bubble-face{position:relative;z-index:2;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--b)*.014);width:62%!important;height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;padding:0!important;text-align:center}
-                .mind-bubble .bubble-face .bubble-name{display:block;width:100%;font-size:max(8px,calc(var(--b)*.074))!important;line-height:1.1!important;font-weight:700;text-align:center;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:break-word;word-break:normal}
-                .mind-bubble .bubble-face .bubble-count{margin:0!important;font-size:max(7px,calc(var(--b)*.048))!important;line-height:1.1!important;font-weight:600;color:#8f6c70}
-                .bubble-meter{display:flex;align-items:center;justify-content:center;gap:calc(var(--b)*.012);width:58%}
-                .bubble-meter-track{flex:1;height:max(3px,calc(var(--b)*.017));border-radius:999px;background:rgba(143,108,112,.2);overflow:hidden}
-                .bubble-meter-track>span{display:block;height:100%;border-radius:999px;transition:width .5s ease}
-                .bubble-meter-label{min-width:2.2em;text-align:left;font-size:max(6px,calc(var(--b)*.034));font-weight:700;color:#8f6c70}
-                .mind-bubble .bubble-actions{position:static!important;inset:auto!important;display:flex;gap:calc(var(--b)*.028);margin-top:calc(var(--b)*.01);opacity:1!important;pointer-events:auto!important}
-                .mind-bubble .bubble-actions button{width:max(17px,calc(var(--b)*.1))!important;height:max(17px,calc(var(--b)*.1))!important;min-height:0!important;padding:0!important;background:rgba(255,250,250,.95)!important;box-shadow:0 1px 4px rgba(91,39,52,.28)!important}
-                .mind-bubble .bubble-actions svg{width:56%!important;height:56%!important}
-                .mind-bubble .mind-bubble-image{filter:var(--bubble-fx,none) drop-shadow(0 calc(var(--b)*.014) calc(var(--b)*.02) rgba(78,38,54,.42)) drop-shadow(0 calc(var(--b)*.035) calc(var(--b)*.07) rgba(78,38,54,.26))!important}.mind-bubble .mind-bubble-tint{opacity:1!important;mix-blend-mode:multiply}
-                .mind-bubble .bubble-face .bubble-name{font-family:'Chewy','Segoe Script',cursive!important;font-weight:400!important;letter-spacing:.04em;font-size:max(11px,calc(var(--b)*.1))!important;color:${HOME_HEADING_COLOR}!important}
-                .mind-bubble .bubble-face .bubble-name,.mind-bubble .bubble-face .bubble-name *,.mind-bubble .bubble-face [contenteditable]{font-family:'Chewy','Segoe Script',cursive!important;font-weight:400!important;font-style:normal!important;color:${HOME_HEADING_COLOR}!important}
-                .mind-bubble .bubble-face .bubble-name *{font-size:inherit!important;letter-spacing:inherit!important}
-                .mind-bubble.is-complete .bubble-name,.mind-bubble.is-complete .bubble-count,.mind-bubble.is-complete .bubble-meter{opacity:.5}
-                .bubble-stamp{position:absolute;left:50%;top:47%;z-index:6;display:flex;align-items:center;justify-content:center;gap:calc(var(--b)*.014);padding:calc(var(--b)*.02) calc(var(--b)*.05);border:max(2px,calc(var(--b)*.014)) solid var(--stamp-color,#a64550);border-radius:calc(var(--b)*.04);box-shadow:inset 0 0 0 max(1px,calc(var(--b)*.005)) var(--stamp-color,#a64550);background:rgba(255,250,250,.35);color:var(--stamp-color,#a64550);font-size:max(10px,calc(var(--b)*.105));font-weight:900;letter-spacing:.08em;line-height:1;text-transform:uppercase;white-space:nowrap;transform:translate(-50%,-50%) rotate(-12deg);pointer-events:none;animation:stampIn .55s cubic-bezier(.2,.9,.3,1.2) both}
-                .bubble-stamp svg{width:1em;height:1em;flex:none}
-                @keyframes stampIn{0%{opacity:0;transform:translate(-50%,-50%) rotate(-12deg) scale(2.6)}60%{opacity:1;transform:translate(-50%,-50%) rotate(-12deg) scale(.9)}100%{opacity:.92;transform:translate(-50%,-50%) rotate(-12deg) scale(1)}}
-                /* final bubble polish: edge alignment, softer colour and a readable shadow */
-                .mind-bubble{filter:drop-shadow(0 5px 5px rgba(69,38,49,.30)) drop-shadow(0 16px 18px rgba(69,38,49,.28))!important}
-                .mind-bubble .mind-bubble-image{filter:var(--bubble-fx,none) drop-shadow(0 4px 4px rgba(69,38,49,.34)) drop-shadow(0 14px 16px rgba(69,38,49,.24))!important}
-                .mind-bubble .mind-bubble-tint{opacity:.38!important;mix-blend-mode:multiply!important}
-                .mind-bubble.is-dragging{filter:drop-shadow(0 7px 7px rgba(69,38,49,.36)) drop-shadow(0 22px 22px rgba(69,38,49,.32))!important}
-                @media (prefers-reduced-motion: reduce) {
-                    .month-page-turn, .month-input-fly { animation: none !important; }
+                    0% { opacity:0; transform:perspective(1100px) rotateY(-13deg) translateX(44px) scale(.97); filter:blur(3px); }
+                    58% { opacity:1; transform:perspective(1100px) rotateY(2deg) translateX(-4px) scale(1.005); filter:blur(0); }
+                    100% { opacity:1; transform:none; filter:none; }
                 }
 
-                .mind-bubble:focus-visible,.goal-side-panel button:focus-visible,.goal-side-panel input:focus-visible{outline:3px solid #744653;outline-offset:3px}
-                .bubble-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-                .goal-side-panel [title="Edit goal"],.goal-side-panel [title="Delete goal"]{min-width:44px;min-height:44px}
-                @media(max-width:420px){.goal-side-panel{left:12px!important;right:12px!important;bottom:max(12px,env(safe-area-inset-bottom))!important;top:auto!important;width:auto!important;max-height:72dvh!important}}
-                @media(max-height:620px) and (orientation:landscape){.goal-side-panel{max-height:82dvh!important}}
-                @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+                /* ---------- moving / resizing frame (<Rnd>), shared by every bubble and the brain ---------- */
+                .mind-rnd { touch-action:none; transition:none; will-change:transform; }
+                .mind-rnd.is-selected::after { content:''; position:absolute; inset:0; z-index:61; border:2px dashed rgba(199,125,153,.95); border-radius:22px; pointer-events:none; }
+                /* the four resize arrows (shown only while selected) */
+                .rnd-resize-handle { z-index:62; opacity:0; pointer-events:none; touch-action:none; transition:opacity .18s ease; }
+                .mind-rnd.is-selected .rnd-resize-handle { opacity:1; pointer-events:auto; }
+                .rnd-dot { display:block; width:26px; height:26px; margin:5px; border-radius:50%; background:rgba(255,250,250,.95) center/15px 15px no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23744653' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/></svg>"); box-shadow:0 3px 10px rgba(91,39,52,.28); transition:transform .15s ease; }
+                .rnd-resize-handle:hover .rnd-dot { background-color:#fff; transform:scale(1.12); }
+                /* the rotate button (shown only while selected) */
+                .bubble-rotate-handle, .brain-rotate-handle { position:absolute; left:50%; bottom:2%; z-index:62; width:36px; height:36px; margin-left:-18px; padding:0; border:0; border-radius:50%; background:rgba(255,250,250,.95) center/16px 16px no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23744653' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5'/></svg>"); box-shadow:0 3px 10px rgba(91,39,52,.28); opacity:0; pointer-events:none; cursor:grab; touch-action:none; transition:opacity .18s ease, transform .15s ease; }
+                .bubble-rotate-handle:active, .brain-rotate-handle:active { cursor:grabbing; transform:scale(1.1); }
+                .mind-rnd.is-selected .bubble-rotate-handle, .mind-rnd.is-selected .brain-rotate-handle { opacity:1; pointer-events:auto; }
 
-                .touch-drag-handle{position:absolute;left:50%;top:-11px;z-index:55;display:none;width:42px;height:42px;translate:-50% 0;place-items:center;border:2px solid rgba(255,255,255,.92);border-radius:50%;background:rgba(116,70,83,.94);color:white;box-shadow:0 9px 24px rgba(58,34,44,.48);touch-action:none;cursor:grab}
-                .touch-drag-handle:active{cursor:grabbing;scale:.94}
-                .bubble-actions button{border-radius:50%!important;box-shadow:0 8px 20px rgba(58,34,44,.38)!important}
-                @media(pointer:coarse){.touch-drag-handle{display:grid}.mind-rnd-bubble{touch-action:none!important}.mind-bubble{touch-action:none!important}}
+                /* ---------- the bubble ---------- */
+                .mind-bubble { position:absolute; inset:0; display:grid; place-items:center; isolation:isolate; container-type:inline-size; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+                .mind-bubble:focus-visible { outline:3px solid #744653; outline-offset:3px; }
+                .mind-bubble-image { position:absolute; inset:0; z-index:-2; width:100%; height:100%; object-fit:contain; pointer-events:none; transform:var(--bubble-image-transform); filter:var(--bubble-fx,none) drop-shadow(0 8px 10px rgba(69,38,49,.3)); }
+                /* while moving there is no shadow to re-paint on every frame (that is what made phones crawl); it comes back when the finger lifts */
+                .mind-bubble.is-dragging .mind-bubble-image { filter:var(--bubble-fx,none); }
+                .mind-bubble.is-receiving .mind-bubble-image { animation:bubbleGulp .42s ease; }
+                .mind-bubble.is-complete .bubble-name, .mind-bubble.is-complete .bubble-count, .mind-bubble.is-complete .bubble-meter { opacity:.5; }
+                .bubble-face { position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(var(--b) * .014); width:62%; text-align:center; }
+                .bubble-name { display:block; width:100%; font-family:'Chewy','Baloo Bhaijaan 2','Segoe Script',cursive; font-weight:400; font-style:normal; letter-spacing:.04em; font-size:max(11px, calc(var(--b) * .1)); line-height:1.1; color:${HOME_HEADING_COLOR}; white-space:normal; overflow-wrap:anywhere; text-wrap:balance; }
+                .bubble-count { margin:0; font-size:max(7px, calc(var(--b) * .048)); line-height:1.1; font-weight:600; color:#8f6c70; }
+                .bubble-meter { display:flex; align-items:center; justify-content:center; gap:calc(var(--b) * .012); width:58%; }
+                .bubble-meter-track { flex:1; height:max(3px, calc(var(--b) * .017)); border-radius:999px; background:rgba(143,108,112,.2); overflow:hidden; }
+                .bubble-meter-track > span { display:block; height:100%; border-radius:999px; transition:width .5s ease; }
+                .bubble-meter-label { min-width:2.2em; text-align:left; font-size:max(6px, calc(var(--b) * .034)); font-weight:700; color:#8f6c70; }
+                .bubble-actions { display:flex; gap:calc(var(--b) * .028); margin-top:calc(var(--b) * .01); }
+                .bubble-actions button { display:grid; place-items:center; width:max(17px, calc(var(--b) * .1)); height:max(17px, calc(var(--b) * .1)); min-height:0; padding:0; border:0; border-radius:50%; background:rgba(255,250,250,.95); color:#744653; box-shadow:0 1px 4px rgba(91,39,52,.28); cursor:pointer; transition:transform .15s ease; }
+                .bubble-actions button:hover { transform:scale(1.12); }
+                .bubble-actions .bubble-action-delete { color:#a64550; }
+                .bubble-actions svg { width:56%; height:56%; }
+                .bubble-stamp { position:absolute; left:50%; top:47%; z-index:6; display:flex; align-items:center; justify-content:center; gap:calc(var(--b) * .014); padding:calc(var(--b) * .02) calc(var(--b) * .05); border:max(2px, calc(var(--b) * .014)) solid var(--stamp-color,#a64550); border-radius:calc(var(--b) * .04); box-shadow:inset 0 0 0 max(1px, calc(var(--b) * .005)) var(--stamp-color,#a64550); background:rgba(255,250,250,.35); color:var(--stamp-color,#a64550); font-size:max(10px, calc(var(--b) * .105)); font-weight:900; letter-spacing:.08em; line-height:1; text-transform:uppercase; white-space:nowrap; transform:translate(-50%,-50%) rotate(-12deg); pointer-events:none; animation:stampIn .55s cubic-bezier(.2,.9,.3,1.2) both; }
+                .bubble-stamp svg { width:1em; height:1em; flex:none; }
+                @keyframes stampIn { 0% { opacity:0; transform:translate(-50%,-50%) rotate(-12deg) scale(2.6); } 60% { opacity:1; transform:translate(-50%,-50%) rotate(-12deg) scale(.9); } 100% { opacity:.92; transform:translate(-50%,-50%) rotate(-12deg) scale(1); } }
+                @keyframes bubbleGulp { 0%,100% { scale:1; } 40% { scale:1.07; } }
 
-                .bubble-spotlight-overlay{position:fixed;inset:0;z-index:0;background:rgba(36,20,26,.78);mask-image:linear-gradient(#000,#000),var(--hole);-webkit-mask-image:linear-gradient(#000,#000),var(--hole);mask-size:100% 100%,var(--hw) var(--hh);-webkit-mask-size:100% 100%,var(--hw) var(--hh);mask-position:0 0,var(--hx) var(--hy);-webkit-mask-position:0 0,var(--hx) var(--hy);mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;mask-composite:exclude;-webkit-mask-composite:xor;pointer-events:none}
-                .board-spot-dim{position:absolute;inset:0;z-index:5000;background:rgba(36,20,26,.78);pointer-events:none}
-                .quick-add-card{z-index:2}
+                /* ---------- the brain ---------- */
+                .mind-brain { position:absolute; inset:0; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+                .mind-brain.is-dragging { cursor:grabbing; }
+                .mind-brain img { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; transform:rotate(var(--brain-rotation)); transform-origin:center; filter:drop-shadow(0 12px 12px rgba(110,50,69,.38)); animation:brainFloat 4s ease-in-out infinite; will-change:transform; }
+                .mind-brain.is-dragging img { filter:none; }
+                .mind-brain.is-dragging img, .mind-rnd.is-selected .mind-brain img { animation:none; }
+                @keyframes brainFloat { 0%,100% { transform:rotate(var(--brain-rotation)) translateY(0); } 50% { transform:rotate(var(--brain-rotation)) translateY(-10px); } }
 
-                @media(max-width:420px){.goal-side{left:12px!important;right:12px!important;width:auto!important}.goal-side h3{font-size:20px!important}.goal-side .goal-row{min-height:58px}}
+                /* ---------- hint on touch screens ---------- */
+                .gesture-hint { display:none; }
+                @media (pointer:coarse) { .gesture-hint { display:block; position:absolute; left:50%; bottom:10px; z-index:80; transform:translateX(-50%); padding:7px 15px; border-radius:999px; background:rgba(255,250,250,.94); color:#744653; font-size:11.5px; font-weight:600; white-space:nowrap; box-shadow:0 4px 14px rgba(91,39,52,.24); pointer-events:none; animation:gestureHintFade 8s ease forwards; } }
+                @keyframes gestureHintFade { 0%,70% { opacity:1; } 100% { opacity:0; visibility:hidden; } }
+
+                /* ---------- goals list beside a tapped bubble, quick-add, flying goal ---------- */
+                .goal-scroll { scrollbar-width:thin; scrollbar-color:#c99aab transparent; }
+                .goal-side { position:absolute; display:flex; flex-direction:column; overflow:hidden; border-radius:28px; border:0; box-shadow:0 34px 90px rgba(35,18,24,.78), 0 12px 34px rgba(58,34,44,.58), inset 0 1px 0 rgba(255,255,255,.36); animation:goalSideIn .26s cubic-bezier(.2,.85,.28,1) both; }
+                .goal-side[data-side=right] { --side-from:-14px; transform-origin:left center; }
+                .goal-side[data-side=left] { --side-from:14px; transform-origin:right center; }
+                .goal-side .goal-line { padding:5px 0 !important; }
+                @media (max-width:420px) { .goal-side { left:12px !important; right:12px !important; width:auto !important; } .goal-side h3 { font-size:20px !important; } .goal-side .goal-row { min-height:58px; } }
+                @keyframes goalSideIn { from { opacity:0; transform:translateX(var(--side-from,-14px)) scale(.92); } to { opacity:1; transform:none; } }
+                .goal-line, .goal-line:hover { background:transparent !important; box-shadow:none !important; border-radius:0 !important; border:0 !important; border-bottom:1px solid rgba(201,163,173,.35) !important; padding:3px 0 !important; margin:0 !important; } /* overrides the Tailwind classes on the goal rows */
+                .goal-line:last-child { border-bottom:0 !important; }
+                .goal-list { gap:0 !important; }
+                .goal-flyer { position:fixed; z-index:2147483002; max-width:180px; padding:5px 12px; border-radius:999px; background:#fffafa; color:#533b3d; font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 6px 16px rgba(91,39,52,.3); pointer-events:none; transform:translate(-50%,-50%); animation:goalFly .75s cubic-bezier(.5,0,.75,.45) forwards; }
+                @keyframes goalFly { 0% { opacity:1; transform:translate(-50%,-50%) scale(1); } 15% { opacity:1; transform:translate(-50%,-50%) translateY(-10px) scale(1.04); } 70% { opacity:1; } 100% { opacity:0; transform:translate(-50%,-50%) translate(var(--fly-x),var(--fly-y)) scale(.1); } }
+                .bubble-spotlight-overlay { position:fixed; inset:0; z-index:0; background:rgba(36,20,26,.78); mask-image:linear-gradient(#000,#000),var(--hole); -webkit-mask-image:linear-gradient(#000,#000),var(--hole); mask-size:100% 100%,var(--hw) var(--hh); -webkit-mask-size:100% 100%,var(--hw) var(--hh); mask-position:0 0,var(--hx) var(--hy); -webkit-mask-position:0 0,var(--hx) var(--hy); mask-repeat:no-repeat; -webkit-mask-repeat:no-repeat; mask-composite:exclude; -webkit-mask-composite:xor; pointer-events:none; }
+                .board-spot-dim { position:absolute; inset:0; z-index:5000; background:rgba(36,20,26,.78); pointer-events:none; }
+                .quick-add-card { z-index:2; }
+
+                @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
             `}</style>
-            <section className="relative mx-auto flex min-h-0 w-full max-w-[620px] overflow-visible flex-col gap-[6px] month-bottom-gap lg:max-w-[1020px]">
-                <header className="vision-header relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-3 sm:px-7 sm:py-4 lg:min-h-[56px] lg:px-4 lg:py-2">
+            <section className="relative mx-auto flex min-h-0 w-full max-w-[620px] overflow-visible flex-col gap-[6px] pb-[60px] lg:pb-0 lg:max-w-[1020px]">
+                <header className="vision-header relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center sm:px-7 sm:py-4 lg:min-h-[62px] lg:px-4 lg:py-1">
                     <div className="flex items-center"><button type="button" onClick={() => setSidebarOpen(true)} className="grid size-11 shrink-0 place-items-center rounded-2xl border-2 border-[#f5c4d5] bg-[#fffafa] text-[#c96f91] shadow-sm lg:hidden" aria-label="Open sidebar"><Menu className="size-5" /></button></div>
                     <div
                         className="month-title-group flex items-center justify-center gap-1 sm:gap-3"
@@ -1607,13 +1416,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                     <SharedSidebar open={sidebarOpen} close={() => setSidebarOpen(false)} onOpenMonthCalendar={openCalendar} onOpenMonthlyOverview={openOverviewFromSidebar} onOpenMoneyTracker={money.open} activePage="month" activePanel={money.isOpen ? 'money-tracker' : calendarOpen ? 'month-calendar' : null} />
                     <section
                         key={selectedMonthKey}
-                        className="planner-frame month-page-turn"
-                        style={{
-                            animation: 'monthPageTurn 820ms cubic-bezier(.22,.8,.25,1) both',
-                            transformOrigin: 'left center',
-                            boxShadow:
-                                '0 18px 45px rgba(91,39,52,.12)',
-                        }}
+                        className="planner-frame"
                     >
 
                         {error && (
@@ -1625,26 +1428,25 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                             </p>
                         )}
 
-                        <div className="mind-map-board" ref={setBoardEl}>
+                        <div className="mind-map-board" ref={setBoardEl} onPointerDown={(event) => { if (!(event.target as HTMLElement).closest('.mind-rnd')) setSelectedId(null); }}>
                             {spotlight && (quickAdd?.categoryId ?? openId) && <><style>{`.mind-rnd:has([data-bubble-id="${quickAdd?.categoryId ?? openId}"]){z-index:6000!important}`}</style><span aria-hidden="true" className="board-spot-dim" /></>}
-                            <p className="gesture-hint">Drag · pinch with two fingers to resize · twist to rotate</p>
+                            <p className="gesture-hint">Long-press a bubble to resize or rotate it</p>
                             <Rnd
-                                className="mind-rnd mind-rnd-brain"
+                                className={`mind-rnd ${selectedId === '__brain' ? 'is-selected' : ''}`}
                                 dragHandleClassName="mind-drag-surface"
                                 cancel=".brain-rotate-handle"
+                                disableDragging={false}
                                 size={{ width: Math.round(brainBox.width), height: Math.round(brainBox.height) }}
                                 position={{ x: Math.round(brainBox.x), y: Math.round(brainBox.y) }}
                                 lockAspectRatio={BRAIN_ASPECT}
                                 minWidth={Math.round(boardSize.w * 0.08)}
                                 maxWidth={Math.round(boardSize.w * 1.4)}
-                                enableResizing={{ top: false, right: false, bottom: false, left: false, topLeft: false, topRight: false, bottomLeft: false, bottomRight: true }}
-                                resizeHandleComponent={{ bottomRight: <span className="rnd-dot" /> }}
-                                resizeHandleClasses={{ bottomRight: 'rnd-resize-handle' }}
-                                resizeHandleStyles={{ bottomRight: { right: '3%', bottom: '3%', width: 30, height: 30 } }}
-                                onDragStart={() => { if (!brainPinchLock.current) setDraggingBrain(true); }}
-                                onDrag={brainDragGuard}
+                                enableResizing={selectedId === '__brain' ? { top: false, right: false, bottom: false, left: false, topLeft: true, topRight: true, bottomLeft: true, bottomRight: true } : false}
+                                resizeHandleComponent={{ topLeft: <span className="rnd-dot" />, topRight: <span className="rnd-dot" />, bottomLeft: <span className="rnd-dot" />, bottomRight: <span className="rnd-dot" /> }}
+                                resizeHandleClasses={{ topLeft: 'rnd-resize-handle', topRight: 'rnd-resize-handle', bottomLeft: 'rnd-resize-handle', bottomRight: 'rnd-resize-handle' }}
+                                resizeHandleStyles={{ topLeft: { left: '3%', top: '3%', width: 36, height: 36 }, topRight: { right: '3%', top: '3%', width: 36, height: 36 }, bottomLeft: { left: '3%', bottom: '3%', width: 36, height: 36 }, bottomRight: { right: '3%', bottom: '3%', width: 36, height: 36 } }}
+                                onDragStart={() => setDraggingBrain(true)}
                                 onDragStop={(_event, data) => {
-                                    if (brainPinchLock.current) return;
                                     setDraggingBrain(false);
                                     commitBrainBox({ x: data.x, y: data.y, width: brainBox.width });
                                 }}
@@ -1653,15 +1455,12 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                     setDraggingBrain(false);
                                     commitBrainBox({ x: position.x, y: position.y, width: element.offsetWidth });
                                 }}
-                                style={{ zIndex: draggingBrain ? 55 : 3 }}
+                                style={{ zIndex: draggingBrain ? 55 : selectedId === '__brain' ? 4 : 3 }}
                             >
                                 <div
-                                    className={`mind-brain mind-brain-custom mind-drag-surface ${draggingBrain ? 'is-dragging' : ''}`}
+                                    className={`mind-brain mind-drag-surface ${draggingBrain ? 'is-dragging' : ''}`}
                                     style={{ '--brain-rotation': `${brainLayout.rotation ?? 0}deg` } as CSSProperties}
-                                    onPointerDown={brainPointerDown}
-                                    onPointerMove={brainPointerMove}
-                                    onPointerUp={brainPointerEnd}
-                                    onPointerCancel={brainPointerCancel}
+                                    onPointerDown={() => setSelectedId('__brain')}
                                     aria-label="Move and resize brain image"
                                 >
                                     <img src={brainMind} alt="" draggable={false} />
@@ -1688,8 +1487,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                 return (
                                     <Rnd
                                         key={category.id}
-                                        className="mind-rnd mind-rnd-bubble"
-                                        bounds="parent"
+                                        className={`mind-rnd ${selectedId === category.id ? 'is-selected' : ''}`}
                                         dragHandleClassName="mind-drag-surface"
                                         cancel="[data-category-action], [contenteditable], input, .bubble-rotate-handle"
                                         size={{ width: Math.round(box.width), height: Math.round(box.height) }}
@@ -1698,19 +1496,18 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                         minWidth={Math.round(boardUnit * 0.12)}
                                         maxWidth={Math.round(Math.min(boardSize.w, boardSize.h * BUBBLE_ASPECT))}
                                         disableDragging={openId !== null}
-                                        enableResizing={{ top: false, right: false, bottom: false, left: false, topLeft: false, topRight: false, bottomLeft: false, bottomRight: openId === null }}
-                                        resizeHandleComponent={{ bottomRight: <span className="rnd-dot" /> }}
-                                        resizeHandleClasses={{ bottomRight: 'rnd-resize-handle' }}
-                                        resizeHandleStyles={{ bottomRight: { right: '9%', bottom: '7%', width: 30, height: 30 } }}
+                                        enableResizing={selectedId === category.id && openId === null ? { top: false, right: false, bottom: false, left: false, topLeft: true, topRight: true, bottomLeft: true, bottomRight: true } : false}
+                                        resizeHandleComponent={{ topLeft: <span className="rnd-dot" />, topRight: <span className="rnd-dot" />, bottomLeft: <span className="rnd-dot" />, bottomRight: <span className="rnd-dot" /> }}
+                                        resizeHandleClasses={{ topLeft: 'rnd-resize-handle', topRight: 'rnd-resize-handle', bottomLeft: 'rnd-resize-handle', bottomRight: 'rnd-resize-handle' }}
+                                        resizeHandleStyles={{ topLeft: { left: '9%', top: '7%', width: 36, height: 36 }, topRight: { right: '9%', top: '7%', width: 36, height: 36 }, bottomLeft: { left: '9%', bottom: '7%', width: 36, height: 36 }, bottomRight: { right: '9%', bottom: '7%', width: 36, height: 36 } }}
                                         onDragStart={() => bubbleDragStart(category.id, box)}
-                                        onDrag={bubbleDragGuard}
                                         onDragStop={(_event, data) => bubbleDragStop(category.id, categoryIndex, { x: data.x, y: data.y }, box.width)}
                                         onResizeStart={() => setDraggingId(category.id)}
                                         onResizeStop={(_event, _direction, element, _delta, position) => {
                                             setDraggingId(null);
                                             commitBubbleBox(category.id, categoryIndex, { x: position.x, y: position.y, width: element.offsetWidth });
                                         }}
-                                        style={{ zIndex: draggingId === category.id ? 60 : 10 }}
+                                        style={{ zIndex: draggingId === category.id ? 60 : selectedId === category.id ? 20 : 10 }}
                                     >
                                         <article
                                             data-bubble-id={category.id}
@@ -1721,24 +1518,20 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                             aria-label={`Open ${category.name} goals`}
                                             onFocus={(event) => { lastBubbleFocusRef.current = event.currentTarget; }}
                                             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); lastBubbleFocusRef.current = event.currentTarget; setOpenId(category.id); } }}
-                                            className={`mind-bubble mind-drag-surface month-input-fly group min-h-[124px] ${receivingId === category.id ? 'is-receiving' : ''} ${category.goals.length > 0 && category.goals.every((goal) => goal.done) ? 'is-complete' : ''} ${draggingId === category.id ? 'is-dragging' : ''}`}
-                                            onPointerDown={(event) => bubblePointerDown(event, category.id, categoryIndex)}
+                                            className={`mind-bubble mind-drag-surface ${receivingId === category.id ? 'is-receiving' : ''} ${category.goals.length > 0 && category.goals.every((goal) => goal.done) ? 'is-complete' : ''} ${draggingId === category.id ? 'is-dragging' : ''}`}
+                                            onPointerDown={(event) => bubblePointerDown(event, category.id)}
                                             onPointerMove={bubblePointerMove}
-                                            onPointerUp={bubblePointerEnd}
-                                            onPointerCancel={bubblePointerCancel}
+                                            onPointerUp={cancelLongPress}
+                                            onPointerCancel={cancelLongPress}
+                                            onContextMenu={(event) => event.preventDefault()}
                                             style={{
-                                                animation: 'none',
                                                 '--bubble-image-transform': bubbleTailTransform(category.id, categoryIndex),
-                                                '--bubble-drift': thoughtBubblePositions[categoryIndex % thoughtBubblePositions.length].drift,
                                                 '--b': '100cqw',
                                                 '--bubble-fx': BUBBLE_COLORS[BUBBLE_COLOR_ORDER[categoryIndex % BUBBLE_COLOR_ORDER.length]],
                                                 '--bubble-color': BUBBLE_TINTS[BUBBLE_COLOR_ORDER[categoryIndex % BUBBLE_COLOR_ORDER.length]],
-                                                '--bubble-mask': `url("${SPEECH_BUBBLES[bubbleSkinIndex(category.id)].src}")`,
                                             } as CSSProperties}
                                         >
-                                            <span aria-hidden="true" className="touch-drag-handle mind-drag-surface" title="Drag bubble"><Move className="size-4" /></span>
                                             <img src={SPEECH_BUBBLES[bubbleSkinIndex(category.id)].src} alt="" className="mind-bubble-image" aria-hidden="true" draggable={false} />
-                                            <span className="mind-bubble-tint" aria-hidden="true" />
                                             <button type="button" data-category-action className="bubble-rotate-handle" title="Rotate" aria-label={`Rotate ${category.name}`} onPointerDown={(event) => startBubbleRotate(event, category.id, categoryIndex)} onPointerMove={rotateBubble} onPointerUp={finishBubbleRotate} onPointerCancel={finishBubbleRotate} />
                                             <div
                                                 aria-expanded={isOpen}
@@ -1746,6 +1539,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                             >
                                                 <span
                                                     id={`bubble-name-${category.id}`}
+                                                    dir="auto"
                                                     contentEditable
                                                     suppressContentEditableWarning
                                                     onClick={(event) => event.stopPropagation()}
@@ -1760,7 +1554,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                                         );
                                                         setEditingCategoryId(null);
                                                     }}
-                                                    className="bubble-name text-[#4d3838] outline-none focus:rounded focus:ring-2 focus:ring-[#c9989e]/50"
+                                                    className="bubble-name outline-none focus:rounded focus:ring-2 focus:ring-[#c9989e]/50"
                                                 >
                                                     {category.name}
                                                 </span>
@@ -1789,7 +1583,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                 </div>
             </section>
 
-            <section className="continue-section fixed bottom-[calc(.65rem+env(safe-area-inset-bottom))] left-1/2 z-[65] flex -translate-x-1/2 justify-center lg:left-[calc(268px+(100vw-268px)/2)]" style={continueLeft !== null ? { left: continueLeft } : undefined}>
+            <section className="continue-section fixed bottom-[calc(clamp(.45rem,1vh,.8rem)+clamp(.55rem,1.2vh,.9rem)+env(safe-area-inset-bottom))] left-1/2 z-[65] flex -translate-x-1/2 justify-center lg:left-[calc(268px+(100vw-268px)/2)]" style={continueLeft !== null ? { left: continueLeft } : undefined}>
                 <ContinueButton onClick={() => void continueFromMonthPlanning()} />
             </section>
             {money.panel}
@@ -1894,7 +1688,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                         onPointerDown={(event) => event.stopPropagation()}
                         onSubmit={(event) => { event.preventDefault(); submitQuickGoal(); }}
                     >
-
 
                         {quickAdd.step === 'choose' && (
                             <div className="flex items-start justify-center gap-3">
