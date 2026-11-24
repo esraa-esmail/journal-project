@@ -431,6 +431,31 @@ export function HomePage() {
       lastMilestoneShown = 0;
     }
 
+    // تحية حسب الوقت (صباح/ظهر/مساء) باسم المستخدم
+    const getTimeGreeting = (): { state: HomeMascotState; message: string } => {
+      const hour = currentDate.getHours();
+      const who = name ? `, ${name}` : '';
+      const message = hour >= 5 && hour < 12
+        ? `Good morning${who}! A fresh page awaits.`
+        : hour >= 12 && hour < 18
+          ? `Good afternoon${who}! Keep glowing.`
+          : `Good evening${who}! Rest well, you tried.`;
+      return { state: 'hello', message };
+    };
+
+    // مستخدم جديد (لسه ما خطّطش ولا عمل أي نشاط): تحية ترحيبية دايماً، ومفيش "I missed you"
+    const isNewUser = dashboard !== null
+      && xp === 0
+      && streak === 0
+      && todayTotal === 0
+      && monthTotal === 0
+      && !dashboard.month.is_planned;
+    if (isNewUser) {
+      firstOpenSnapshotRef.current = { todayCompleted, todayTotal, streak };
+      setMascotDisplay(getTimeGreeting());
+      return;
+    }
+
     if (lastOpenDate === todayKey) {
       setMascotDisplay(getStatusMascot());
       return;
