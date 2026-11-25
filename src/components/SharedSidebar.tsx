@@ -1,6 +1,7 @@
 import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, MessageCircleHeart, Sparkles, Sun, WalletCards, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { FutureLetterWindow, type FutureLetter } from './FutureLetterWindow';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MonthCalendar } from './MonthCalendar';
@@ -35,7 +36,7 @@ type SharedSidebarProps = {
 
 type SidebarPage = 'home' | 'vision-board' | 'month' | 'week' | 'day';
 
-type NavAction = 'month-calendar' | 'monthly-overview' | 'money-tracker' | 'future-messages';
+type NavAction = 'month-calendar' | 'monthly-overview' | 'money-tracker' | 'future-messages' | 'notifications';
 
 type NavItem = {
     label: string;
@@ -59,16 +60,19 @@ const NAV_ITEMS: NavItem[] = [
     { label: 'Week', icon: CalendarDays, href: '/week', page: 'week' },
     { label: 'Day', icon: Sun, href: '/day', page: 'day' },
     { label: 'Future Messages', icon: MessageCircleHeart, action: 'future-messages', fallback: '/year#future-messages' },
-    { label: 'Notifications', icon: Bell },
+    { label: 'Notifications', icon: Bell, action: 'notifications' },
 ];
 
 type MonthPanel = 'month-calendar' | 'monthly-overview' | 'money-tracker';
 
 const FUTURE_MESSAGES_KEY = 'year-future-messages';
+// Highest possible z-index: the menu (and its dim backdrop) must sit above every button on the page, e.g. "Continue" and "+ Add".
+const Z_BACKDROP = 2147483646;
+const Z_SIDEBAR = 2147483647;
 
 // Everything is sized from the viewport height, so the whole list always fits on screen (no scrolling)
 // and looks the same on every page. Tall screens get the original sizes.
-const ASIDE_STYLE: CSSProperties = { padding: 'clamp(.5rem,2.2dvh,1.25rem) 1rem', scrollbarWidth: 'none' };
+const ASIDE_STYLE: CSSProperties = { zIndex: Z_SIDEBAR, padding: 'clamp(.5rem,2.2dvh,1.25rem) 1rem', scrollbarWidth: 'none' };
 const LOGO_STYLE: CSSProperties = { width: 'clamp(2.25rem,5.5dvh,3rem)', height: 'clamp(2.25rem,5.5dvh,3rem)' };
 const NAV_STYLE: CSSProperties = { marginTop: 'clamp(.5rem,3.2dvh,2.75rem)', display: 'flex', flexDirection: 'column', gap: 'clamp(.2rem,1.1dvh,.75rem)' };
 const ITEM_STYLE: CSSProperties = { padding: 'clamp(.2rem,.9dvh,.6875rem) .75rem', fontSize: 'clamp(.8rem,1.9dvh,1rem)' };
@@ -82,30 +86,42 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     const [monthPanel, setMonthPanel] = useState<MonthPanel | null>(null);
     const navigate = (href: string) => { navigateRouter(href); close(); };
     const smart = useSmartNotifications();
+    const markReadSafely = async (notification: SmartNotification) => {
+        try {
+            await smart.markRead(notification);
+        } catch (error) {
+            console.error('Failed to mark notification as read:', error);
+        }
+    };
     const [opened, setOpened] = useState<{ text: string; from: FlyFrom | null; smart: SmartNotification } | null>(null);
+    const [futureFormOpen, setFutureFormOpen] = useState(false);
+    const [fmBounce, setFmBounce] = useState(false);
     const items: Array<SidebarNotice & { smart?: SmartNotification }> = [
         ...smart.notifications.map((item) => ({ id: item.id, kind: 'notification' as const, title: item.title, detail: item.detail, href: item.href, smart: item })),
-        // the old dashboard reminders repeat what the smart ones already say, so only its ready envelopes are kept
         ...notifications.filter((notice) => notice.kind === 'future-message' && !smart.notifications.some((item) => item.kind === 'future-message')),
     ];
     const openItem = async (notice: SidebarNotice & { smart?: SmartNotification }, trigger?: HTMLElement | null) => {
-        if (notice.kind === 'future-message' && notice.messageId) { onOpenFutureMessage?.(notice.messageId); return; }
+        if (notice.kind === 'future-message' && notice.messageId) {
+            if (onOpenFutureMessage) {
+                onOpenFutureMessage(notice.messageId);
+                close();
+            } else {
+                setFutureFormOpen(true);
+                close();
+            }
+            return;
+        }
         if (notice.smart?.kind === 'future-message') {
-            // the card (and its little box) stays until the letter is closed; the paper flies out of that box
             const rect = trigger?.querySelector('[data-fm-box]')?.getBoundingClientRect();
             setOpened({ text: notice.smart.message || '', from: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null, smart: notice.smart });
             close();
             return;
         }
-        if (notice.smart) await smart.markRead(notice.smart);
+        if (notice.smart) await markReadSafely(notice.smart);
         if (notice.href) navigate(notice.href);
     };
 
-    // Future Messages opens right here on every page (the Vision Board passes its own handler and keeps using it).
-    const [futureFormOpen, setFutureFormOpen] = useState(false);
-    const [fmBounce, setFmBounce] = useState(false);
 
-    // the written letter is stored on this device, exactly like before
     const saveFutureMessage = (letter: FutureLetter) => {
         try {
             const stored = JSON.parse(localStorage.getItem(FUTURE_MESSAGES_KEY) ?? '[]');
@@ -116,14 +132,13 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
         } catch { /* storage unavailable */ }
     };
 
-    // when the rolled letter lands in the Future Messages button, the button pops
     useEffect(() => {
         const pop = () => { setFmBounce(true); window.setTimeout(() => setFmBounce(false), 1400); };
         window.addEventListener('future-letter-arrived', pop);
         return () => window.removeEventListener('future-letter-arrived', pop);
     }, []);
 
-    const handlers: Record<NavAction, (() => void) | undefined> = {
+    const handlers: Partial<Record<NavAction, () => void>> = {
         'month-calendar': onOpenMonthCalendar,
         'monthly-overview': onOpenMonthlyOverview,
         'money-tracker': onOpenMoneyTracker,
@@ -136,23 +151,30 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     const isActivePage = (href?: string) => !!href && (currentPath === href || currentPath.startsWith(`${href}/`));
 
     const handleItem = (item: NavItem) => {
-        if (item.label === 'Notifications') { setNotificationsOpen(value => !value); void smart.refresh(); return; }
-        if (item.action === 'month-calendar' || item.action === 'monthly-overview' || item.action === 'money-tracker') {
-            setMonthPanel(item.action);
-            close();
+        if (item.action === 'notifications') {
+            setNotificationsOpen(value => !value);
+            void smart.refresh();
             return;
         }
         if (item.action) {
             const handler = handlers[item.action];
-            if (handler) { handler(); if (item.action !== 'future-messages') close(); } else if (item.fallback) navigate(item.fallback);
+            if (handler) {
+                handler();
+            } else if (item.action === 'month-calendar' || item.action === 'monthly-overview' || item.action === 'money-tracker') {
+                setMonthPanel(item.action);
+            } else if (item.fallback) {
+                navigate(item.fallback);
+                return;
+            }
+            if (item.action !== 'future-messages') close();
             return;
         }
         if (item.href) navigate(item.href);
     };
 
-    return <>
-        {open && <button type="button" onClick={close} aria-label="Close navigation" className="fixed inset-0 z-[2147480000] bg-[#543944]/40 backdrop-blur-sm lg:hidden" />}
-        <aside aria-label="Main navigation" style={ASIDE_STYLE} className={`shared-sidebar fixed inset-y-0 left-0 z-[2147480100] flex w-[268px] flex-col overflow-y-auto border-r border-[#f3c5d5] bg-[#fceff3] shadow-[18px_0_45px_rgba(81,38,52,.15)] transition-transform duration-300 [&::-webkit-scrollbar]:hidden ${open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
+    const sidebarLayer = <>
+        {open && <button type="button" onClick={close} aria-label="Close navigation" style={{ zIndex: Z_BACKDROP }} className="fixed inset-0 bg-[#543944]/40 backdrop-blur-sm lg:hidden" />}
+        <aside aria-label="Main navigation" style={ASIDE_STYLE} className={`shared-sidebar fixed inset-y-0 left-0 flex w-[268px] flex-col overflow-y-auto border-r border-[#f3c5d5] bg-[#fceff3] shadow-[18px_0_45px_rgba(81,38,52,.15)] transition-transform duration-300 [&::-webkit-scrollbar]:hidden ${open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
             <div className="flex items-center justify-between px-2">
                 <button type="button" onClick={() => navigate('/home')} className="flex items-center gap-3 text-left">
                     <span style={LOGO_STYLE} className="grid place-items-center rounded-2xl bg-gradient-to-br from-[#dd89a8] to-[#c8678c] text-white shadow-[0_8px_18px_rgba(190,91,130,.28)]"><LayoutDashboard className="size-5" /></span>
@@ -164,7 +186,7 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
             <nav aria-label="Journal sections" style={NAV_STYLE}>
                 {NAV_ITEMS.map(item => {
                     const { label, icon: Icon } = item;
-                    const isNotifications = label === 'Notifications';
+                    const isNotifications = item.action === 'notifications';
                     const active = openPanel ? item.action === openPanel : activePage ? item.page === activePage : isActivePage(item.href);
                     return <div key={label}>
                         <button
@@ -186,8 +208,13 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
                 })}
             </nav>
         </aside>
+    </>;
+
+    return <>
+        {/* rendered straight into <body> so no parent can trap it underneath other buttons */}
+        {typeof document !== 'undefined' ? createPortal(sidebarLayer, document.body) : sidebarLayer}
         <MonthPanelsHost panel={monthPanel} onClose={() => setMonthPanel(null)} />
-        {opened && <FutureMessageModal text={opened.text} from={opened.from} onClose={() => { void smart.markRead(opened.smart); setOpened(null); }} />}
+        {opened && <FutureMessageModal text={opened.text} from={opened.from} onClose={() => { void markReadSafely(opened.smart); setOpened(null); }} />}
         {futureFormOpen && <FutureLetterWindow onSave={saveFutureMessage} onClose={() => setFutureFormOpen(false)} />}
         <style>{`
             @keyframes fmBounce{0%{transform:scale(1)}30%{transform:scale(1.09) rotate(-1deg)}60%{transform:scale(.98)}80%{transform:scale(1.04)}100%{transform:scale(1)}}
@@ -207,7 +234,8 @@ const pad = (value: number) => String(value).padStart(2, '0');
  */
 function MonthPanelsHost({ panel, onClose }: { panel: MonthPanel | null; onClose: () => void }) {
     const [cursor, setCursor] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
-    const monthKey = `${new Date().getFullYear()}-${pad(new Date().getMonth() + 1)}-01`;
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
 
     // start from the current month every time the calendar is opened
     useEffect(() => {
