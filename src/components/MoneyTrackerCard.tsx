@@ -117,7 +117,7 @@ export function MoneyTrackerCard({ date, cardBackground }: { date: string; cardB
         <section className="relative cursor-pointer overflow-hidden rounded-[22px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_rgba(91,39,52,.18)] sm:p-5" style={cardBackground ? { backgroundImage: `url(${cardBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
             <button type="button" onClick={() => setIsCompact(false)} className="block w-full" aria-label="Open daily money tracker">
                 <span className="mtc-caption mb-1 block px-2 text-center" aria-hidden="true">{CAPTION.split(' ').map((word, index) => <span key={index} className="mtc-wave-word" style={{ animationDelay: `${-index * 0.45}s` }}>{word}</span>)}</span>
-                <MoneyJar3D remaining={remaining} available={available} currency={currency} loading={loading} size={150} showLabel={false} autoSpin />
+                <MoneyJar3D remaining={remaining} available={available} currency={currency} loading={loading} size={150} />
                 <span className="mtc-hint" aria-hidden="true"><Plus className="size-5" /></span>
             </button>
             <style>{`
@@ -208,7 +208,7 @@ export function MoneyTrackerCard({ date, cardBackground }: { date: string; cardB
                         <div className="mtc-top mt-2">
                             <div className="mtc-rise relative mx-auto w-full max-w-[150px]" style={{ animationDelay: '380ms' }}>
                                 <div className="mtc-glow" aria-hidden="true" />
-                                <div className={`relative z-[1] ${bump ? 'mtc-bump' : ''}`}><div className="mtc-float"><MoneyJar3D remaining={remaining} available={available} currency={currency} loading={loading} size={140} showLabel={false} /></div></div>
+                                <div className={`relative z-[1] ${bump ? 'mtc-bump' : ''}`}><div className="mtc-float"><MoneyJar3D remaining={remaining} available={available} currency={currency} loading={loading} size={140} /></div></div>
                                 {[['6%', '18%', '0s'], ['86%', '30%', '.9s'], ['12%', '62%', '1.7s'], ['82%', '70%', '2.2s']].map(([left, top, delay]) => <i key={`${left}${top}`} className="mtc-spark" aria-hidden="true" style={{ left, top, animationDelay: delay }} />)}
                                 {coin && <span key={`coin${coin.key}`} className="mtc-coin" aria-hidden="true" />}
                                 {coin && <b key={`spent${coin.key}`} className="mtc-spent" aria-hidden="true">-{money(coin.amount, currency)}</b>}
