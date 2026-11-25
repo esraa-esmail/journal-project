@@ -3,7 +3,8 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { ContactShadows, Environment, Float, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 
-const money = (value: number, currency: string) => `${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
+// One way to write an amount of money: also used by the money plan and the tracker card.
+export const formatMoney = (value: number, currency: string) => `${Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency}`;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (p: number) => p * p * (3 - 2 * p);
 
@@ -20,6 +21,8 @@ const MOUTH_Y = 1.84; // top of the jar neck
 const LID_Y = 1.82;
 const FALL_SECONDS = 0.85;
 const TAKE_SECONDS = 0.8;
+// pause between two coins: fewer coins = slower, many coins = faster, so every change takes about the same time
+const staggerFor = (moving: number) => Math.max(12, Math.min(70, 1300 / Math.max(moving, 1)));
 
 // side profile of the jar (radius, height) that is spun around the Y axis
 const JAR_PROFILE: Array<[number, number]> = [
@@ -212,6 +215,7 @@ function JarScene({ shown, motion, lidOpen, stagger }: { shown: number; motion: 
  * money in  -> the lid lifts, coins fall in one after another, the lid closes
  * money out -> the lid lifts, coins rise out one by one, the lid closes
  * `size` is the width of the 3D picture in pixels (it is as tall as 1.2 x its width).
+ * `compact` adds a small remaining-amount label under the jar; without it the jar is shown alone.
  * Moving the mouse over it turns the jar a little.
  */
 export function MoneyJar3D({ remaining, available, currency, loading = false, size = 200, compact = false, dropOnLoad = false }: { remaining: number; available: number; currency: string; loading?: boolean; size?: number; compact?: boolean; dropOnLoad?: boolean }) {
@@ -235,7 +239,7 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
             else { from = to + 1; ghost = true; }
         }
         const moving = Math.abs(to - from);
-        const stagger = Math.max(12, Math.min(70, 1300 / Math.max(moving, 1)));
+        const stagger = staggerFor(moving);
         const total = 450 + moving * stagger + 950;
         timers.current = [window.setTimeout(() => setLidOpen(false), total), window.setTimeout(() => setMotion(null), total + 650)];
         counter.current += 1;
@@ -255,7 +259,7 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
     // while coins are being taken out they stay in the jar until they have left it
     const shown = motion?.kind === 'spend' ? Math.max(motion.from, coinCount) : coinCount;
     const moving = motion ? Math.abs(motion.to - motion.from) : 0;
-    const stagger = Math.max(12, Math.min(70, 1300 / Math.max(moving, 1)));
+    const stagger = staggerFor(moving);
     const labelTone = isOverBudget ? 'text-[#c2415e]' : 'text-[#63333d]';
 
     return (
@@ -264,11 +268,9 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
                 .mj3{position:relative;margin:auto;width:min(${size}px,100%)}
                 .mj3-stage{position:relative;width:100%;aspect-ratio:5/6}
                 .mj3-empty{position:absolute;left:0;right:0;bottom:26%;text-align:center;color:#7c5f93;font:800 11px system-ui;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
-                .mj3-label{display:flex;width:fit-content;min-width:120px;margin:0 auto;flex-direction:column;align-items:center;border-radius:14px;background:#fff8f3e8;padding:6px 12px;box-shadow:0 8px 20px rgba(70,34,43,.14)}
-                .mj3-label b{font-size:15px}
-                .mj3-label span{font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#9b6171}
-                .mj3-label-compact{min-width:0;padding:0;border-radius:0;background:none;box-shadow:none}
-                .mj3-label-compact b{font-size:13px}.mj3-label-compact span{font-size:8px}
+                .mj3-label{display:flex;width:fit-content;margin:0 auto;flex-direction:column;align-items:center}
+                .mj3-label b{font-size:13px}
+                .mj3-label span{font-size:8px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#9b6171}
             `}</style>
             <div className="mj3" aria-label={`${Math.round(fillPercent)} percent of money remaining`}>
                 <div className="mj3-stage">
@@ -277,7 +279,7 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
                     </Canvas>
                     {!loading && available === 0 && <span className="mj3-empty">Start your jar</span>}
                 </div>
-                <div className={`mj3-label ${compact ? 'mj3-label-compact' : ''}`}><b className={labelTone}>{money(Math.max(remaining, 0), currency)}</b><span className={isOverBudget ? 'text-[#c2415e]' : ''}>{isOverBudget ? `${money(Math.abs(remaining), currency)} over` : 'remaining'}</span></div>
+                {compact && <div className="mj3-label"><b className={labelTone}>{formatMoney(Math.max(remaining, 0), currency)}</b><span className={isOverBudget ? 'text-[#c2415e]' : ''}>{isOverBudget ? `${formatMoney(Math.abs(remaining), currency)} over` : 'remaining'}</span></div>}
             </div>
         </>
     );

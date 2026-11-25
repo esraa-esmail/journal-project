@@ -3,12 +3,13 @@ import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { MoneyJar3D } from './MoneyJar3D';
+import { MoneyJar3D, formatMoney } from './MoneyJar3D';
 import moneyBackdrop from './week-modal-bg.jpg';
 
 type Commitment = { id: string; title: string; amount: number };
 type ExpenseAmount = { amount: number | string };
-const formatMoney = (value: number, currency: string) => `${Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency}`;
+
+const isValidAmount = (value: number) => Number.isFinite(value) && value >= 0;
 
 // round to 2 decimals so sums of decimal amounts don't show 0.30000000000000004
 const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -43,14 +44,21 @@ function errorText(error: unknown) {
 const BLOBS = ['30px 22px 32px 24px', '24px 32px 22px 30px', '28px 24px 30px 34px', '34px 26px 24px 30px'];
 
 // one look for every field on this page: white, small, with a clear but small shadow
+// the white pill that holds a number input and its save button (available amount, savings goal)
+const PILL = 'mt-2 flex min-w-0 items-center rounded-full bg-white p-1.5 pl-4 border border-[#ecd5db] shadow-[0_8px_20px_rgba(150,60,90,.22)] focus-within:ring-2 focus-within:ring-[#e6a0b8]/70';
+
 const FIELD = 'h-10 min-w-0 rounded-xl border border-[#e6ccd2] bg-white/95 px-3 text-sm text-[#4f343d] outline-none shadow-[0_3px_8px_rgba(94,55,70,.2)] transition placeholder:text-[#b99ba3] focus:border-[#b87a8b] focus:ring-2 focus:ring-[#c9989e]/40';
 
 
-// No card of its own: the page floats straight on the dimmed backdrop, like the thoughts screen.
+// The money screen: a card on the dimmed, blurred page, with the available amount, the savings goal and the fixed commitments.
 export function MonthMoneySetup({ month, onClose }: { month: string; onClose: () => void }) {
     const monthKey = `${month.slice(0, 7)}-01`;
     const [amount, setAmount] = useState('');
     const [savedAmount, setSavedAmount] = useState(0);
+    const [goal, setGoal] = useState('');
+    const [planExists, setPlanExists] = useState(false);
+    const [savingGoal, setSavingGoal] = useState(false);
+    const goalDirty = useRef(false);
     const [currency, setCurrency] = useState('EGP');
     const [commitments, setCommitments] = useState<Commitment[]>([]);
     const [expensesTotal, setExpensesTotal] = useState(0);
@@ -63,6 +71,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
     const [loaded, setLoaded] = useState(false);
     const [loadError, setLoadError] = useState(false);
     const cardRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
     const loadId = useRef(0);
@@ -97,20 +106,24 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
         const id = ++loadId.current; // a newer load makes any older, slower response ignored
         if (hydratedMonth.current !== monthKey) setLoaded(false);
         try {
-            const [planRes, commitmentsRes, spent] = await Promise.all([
-                supabase.from('monthly_money_plans').select('starting_amount,currency').eq('plan_month', monthKey).maybeSingle(),
+            const [planFirst, commitmentsRes, spent] = await Promise.all([
+                supabase.from('monthly_money_plans').select('starting_amount,currency,savings_goal').eq('plan_month', monthKey).maybeSingle(),
                 supabase.from('monthly_money_commitments').select('id,title,amount').eq('plan_month', monthKey).order('position').order('created_at'),
                 sumExpenses(monthKey, nextMonthKey(monthKey)),
             ]);
+            // before the savings-goal column exists, read the plan without it
+            const planRes = planFirst.error ? await supabase.from('monthly_money_plans').select('starting_amount,currency').eq('plan_month', monthKey).maybeSingle() : planFirst;
             if (planRes.error) throw planRes.error;
             if (commitmentsRes.error) throw commitmentsRes.error;
             if (id !== loadId.current) return;
-            const plan = planRes.data;
+            const plan = planRes.data as { starting_amount?: number | string; currency?: string; savings_goal?: number | string } | null;
             const starting = Number(plan?.starting_amount ?? 0);
             const next = ((commitmentsRes.data ?? []) as Commitment[]).map(item => ({ ...item, amount: Number(item.amount) }));
             const firstForMonth = hydratedMonth.current !== monthKey;
             hydratedMonth.current = monthKey;
-            if (firstForMonth) amountDirty.current = false;
+            if (firstForMonth) { amountDirty.current = false; goalDirty.current = false; }
+            setPlanExists(!!plan);
+            if (!goalDirty.current) setGoal(plan?.savings_goal ? String(Number(plan.savings_goal)) : '');
             if (!amountDirty.current) setAmount(plan ? String(starting) : '');
             setSavedAmount(starting);
             setCurrency(plan?.currency ?? 'EGP');
@@ -144,7 +157,9 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
         const previousOverflow = document.body.style.overflow;
         const previousFocus = document.activeElement as HTMLElement | null;
         document.body.style.overflow = 'hidden';
-        cardRef.current?.focus();
+        // focus the card without letting the browser scroll it into view, and always open at the very top
+        cardRef.current?.focus({ preventScroll: true });
+        scrollRef.current?.scrollTo({ top: 0 });
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') { onCloseRef.current?.(); return; }
             if (event.key !== 'Tab') return;
@@ -206,7 +221,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
         if (savingPlan || !loaded) return;
         if (amount.trim() === '') { showMessage('Enter the available amount first', false); return; }
         const value = Number(amount);
-        if (!Number.isFinite(value) || value < 0) { showMessage('Enter a valid amount', false); return; }
+        if (!isValidAmount(value)) { showMessage('Enter a valid amount', false); return; }
         const rounded = cents(value);
         setSavingPlan(true); showMessage('');
         try {
@@ -214,12 +229,37 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
             if (error) throw error;
             amountDirty.current = false;
             setSavedAmount(rounded); setAmount(String(rounded));
+            setPlanExists(true);
             showMessage('Saved ✓');
             notify('fill');
         } catch (error) {
             showMessage(errorText(error), false);
         } finally {
             setSavingPlan(false);
+        }
+    }
+
+    // how much the person wants to keep this month: the overview shows a sticker when what is left reaches it
+    async function saveGoal() {
+        if (savingGoal || !loaded) return;
+        if (!planExists) { showMessage('Save the available amount first', false); return; }
+        const value = goal.trim() === '' ? 0 : Number(goal);
+        if (!isValidAmount(value)) { showMessage('Enter a valid amount', false); return; }
+        const rounded = cents(value);
+        setSavingGoal(true); showMessage('');
+        try {
+            const { data, error } = await supabase.from('monthly_money_plans').update({ savings_goal: rounded }).eq('plan_month', monthKey).select('plan_month');
+            if (error) throw error;
+            // an update that matched no row must not look like a success
+            if (!data || data.length === 0) throw new Error('The plan row was not updated');
+            goalDirty.current = false;
+            setGoal(rounded ? String(rounded) : '');
+            showMessage('Saved ✓');
+            notify('fill');
+        } catch (error) {
+            showMessage(errorText(error), false);
+        } finally {
+            setSavingGoal(false);
         }
     }
 
@@ -270,7 +310,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
     const screen = (
         // The whole money screen lives here: a see-through dimmed, blurred layer over the page below (like the Thoughts modal),
         // and the plan sits on a card whose background is the pink picture. Pressing anywhere outside the card closes it. No visible scrollbar.
-        <div className="money-fade fixed inset-0 z-[2147483000] overflow-y-auto overscroll-contain bg-[#3a222c]/50 backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
+        <div ref={scrollRef} className="money-fade fixed inset-0 z-[2147483000] overflow-y-auto overscroll-contain bg-[#3a222c]/50 backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
             <div className="relative flex min-h-full items-center justify-center px-4 py-3">
                 <div ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="money-setup-title" className="money-card outline-none w-full max-w-[580px] rounded-[32px] border border-white/70 bg-[#fbe9ee] bg-cover bg-center bg-no-repeat p-5 shadow-[0_24px_70px_rgba(40,15,25,.45)]" style={{ backgroundImage: `url(${moneyBackdrop})` }}>
                     <section className="money-setup relative mx-auto w-full min-w-0 pb-4 text-[#5a3441]">
@@ -331,10 +371,17 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
 
                             <div className="money-rise min-w-0" style={{ animationDelay: '500ms' }}>
                                 <label htmlFor="money-setup-amount" className="ms-light block text-sm font-bold">Available this month</label>
-                                <div className="mt-2 flex min-w-0 items-center rounded-full bg-white p-1.5 pl-4 border border-[#ecd5db] shadow-[0_8px_20px_rgba(150,60,90,.22)] focus-within:ring-2 focus-within:ring-[#e6a0b8]/70">
+                                <div className={PILL}>
                                     <input id="money-setup-amount" type="number" min="0" inputMode="decimal" value={amount} onChange={event => { amountDirty.current = true; setAmount(event.target.value); }} onKeyDown={event => { if (event.key === 'Enter') void savePlan(); }} className="h-10 min-w-0 flex-1 bg-transparent text-lg font-bold tabular-nums text-[#493038] outline-none" aria-label="Available amount" />
                                     <span className="px-2 text-xs font-bold text-[#9b6171]">{currency}</span>
                                     <button type="button" onClick={() => void savePlan()} disabled={savingPlan || !loaded} className="ms-orb ms-orb-purple size-10 shrink-0" aria-label="Save available amount">{savingPlan ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>
+                                </div>
+
+                                <label htmlFor="money-setup-goal" className="ms-light mt-3 block text-sm font-bold">How much do you want to save this month?</label>
+                                <div className={PILL}>
+                                    <input id="money-setup-goal" type="number" min="0" inputMode="decimal" value={goal} onChange={event => { goalDirty.current = true; setGoal(event.target.value); }} onKeyDown={event => { if (event.key === 'Enter') void saveGoal(); }} placeholder="Savings goal" className="h-10 min-w-0 flex-1 bg-transparent text-lg font-bold tabular-nums text-[#493038] outline-none placeholder:text-[#b99ba3]" aria-label="Savings goal" />
+                                    <span className="px-2 text-xs font-bold text-[#9b6171]">{currency}</span>
+                                    <button type="button" onClick={() => void saveGoal()} disabled={savingGoal || !loaded} className="ms-orb ms-orb-green size-10 shrink-0" aria-label="Save savings goal">{savingGoal ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>
                                 </div>
 
                                 <div className="ms-stats mt-3">
