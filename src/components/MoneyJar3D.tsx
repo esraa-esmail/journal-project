@@ -213,8 +213,9 @@ function JarScene({ shown, motion, lidOpen, stagger }: { shown: number; motion: 
  * money out -> the lid lifts, coins rise out one by one, the lid closes
  * `size` is the width of the 3D picture in pixels (it is as tall as 1.2 x its width).
  * Moving the mouse over it turns the jar a little.
+ * `showLabel={false}` hides the "remaining" label under the jar (for screens that already show that number).
  */
-export function MoneyJar3D({ remaining, available, currency, loading = false, size = 200, compact = false, dropOnLoad = false }: { remaining: number; available: number; currency: string; loading?: boolean; size?: number; compact?: boolean; dropOnLoad?: boolean }) {
+export function MoneyJar3D({ remaining, available, currency, loading = false, size = 200, compact = false, dropOnLoad = false, showLabel = true }: { remaining: number; available: number; currency: string; loading?: boolean; size?: number; compact?: boolean; dropOnLoad?: boolean; showLabel?: boolean }) {
     const [motion, setMotion] = useState<Motion | null>(null);
     const [lidOpen, setLidOpen] = useState(false);
     const timers = useRef<number[]>([]);
@@ -277,7 +278,7 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
                     </Canvas>
                     {!loading && available === 0 && <span className="mj3-empty">Start your jar</span>}
                 </div>
-                <div className={`mj3-label ${compact ? 'mj3-label-compact' : ''}`}><b className={labelTone}>{money(Math.max(remaining, 0), currency)}</b><span className={isOverBudget ? 'text-[#c2415e]' : ''}>{isOverBudget ? `${money(Math.abs(remaining), currency)} over` : 'remaining'}</span></div>
+                {showLabel && <div className={`mj3-label ${compact ? 'mj3-label-compact' : ''}`}><b className={labelTone}>{money(Math.max(remaining, 0), currency)}</b><span className={isOverBudget ? 'text-[#c2415e]' : ''}>{isOverBudget ? `${money(Math.abs(remaining), currency)} over` : 'remaining'}</span></div>}
             </div>
         </>
     );

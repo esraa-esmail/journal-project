@@ -475,7 +475,7 @@ function MonthlyOverviewModal({ monthKey: _openedFrom, onClose }: { monthKey: st
     }, [monthKey]);
 
     return createPortal(
-        <div className="fixed inset-0 z-[250] flex items-center justify-center overflow-hidden bg-[#3a222c]/55 px-2 py-2 backdrop-blur-sm sm:px-6 sm:py-5" onPointerDown={onClose}>
+        <div className="fixed inset-0 z-[2147483647] flex items-center justify-center overflow-hidden bg-[#3a222c]/55 px-2 py-2 backdrop-blur-sm sm:px-6 sm:py-5" onPointerDown={onClose}>
             <section onPointerDown={(event) => event.stopPropagation()} style={{ backgroundImage: `url(${weekBackground})`, backgroundSize: 'auto', backgroundPosition: 'center top' }} className="flex h-full w-full max-w-[520px] flex-col sm:max-w-[640px] lg:max-w-[1040px] overflow-y-auto [overflow-x:clip] overscroll-contain rounded-[30px] border border-white/80 bg-[#f7e4e8] px-5 pb-4 pt-3 text-[#4f343d] shadow-2xl sm:max-h-[900px] sm:px-8">
                 <style>{`
                     @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
@@ -608,7 +608,7 @@ function DetailOverlay({ title, icon, dateLine = '', onClose, children }: { titl
     }, [onClose]);
 
     return createPortal(
-        <div className="dtl-overlay fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden bg-[#2d1820]/68 p-2 backdrop-blur-lg sm:p-5" role="dialog" aria-modal="true" aria-label={title} onPointerDown={onClose}>
+        <div className="dtl-overlay fixed inset-0 z-[2147483647] flex items-center justify-center overflow-hidden bg-[#2d1820]/68 p-2 backdrop-blur-lg sm:p-5" role="dialog" aria-modal="true" aria-label={title} onPointerDown={onClose}>
             <div onPointerDown={(event) => event.stopPropagation()} style={{ backgroundImage: `url(${weekBackground})`, backgroundSize: 'auto', backgroundPosition: 'center top', height: 'auto', minHeight: 0, display: 'flex' }} className="dtl-panel relative flex max-h-full w-full max-w-[560px] flex-col overflow-y-auto overscroll-contain rounded-[30px] border border-white/80 bg-[#f7e4e8] shadow-[0_35px_120px_rgba(38,19,27,.5)] sm:max-w-[760px]">
                 <div className="flex shrink-0 items-center gap-3 border-b border-[#d9b9c0] px-5 pb-2 pt-3 sm:px-7">
                     <span className="grid size-[min(68px,10vh)] shrink-0 place-items-center">{icon}</span>

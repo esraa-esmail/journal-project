@@ -21,12 +21,15 @@ type Selection = { id: string; goalId: string; categoryName: string; title: stri
 type Task = { id: string; selectionId: string; done: boolean; taskDate: string };
 
 // ONLY CHANGE THIS NAME to change the week title font: write it exactly as on Google Fonts (e.g. 'Lobster Two'). It loads by itself.
-const WEEK_TITLE_FONT_NAME = 'Noto Serif Dogra';
+// (same as the month title on the categories page: Chewy, #a8667f)
+const WEEK_TITLE_FONT_NAME = 'Chewy';
+const WEEK_TITLE_COLOR = '#a8667f'; // same as PAGE_HEADING_COLOR on the categories page
+const WEEK_HEADING_COLOR = '#c96f91'; // same as HOME_HEADING_COLOR (the bubble names) on the categories page
 // ONLY CHANGE THIS NAME to change the font of the section headings (Weekly progress, Dates, This week's focus, Money...)
 const WEEK_HEADING_FONT_NAME = 'Chewy';
 const WEEK_HEADING_FONT = `'${WEEK_HEADING_FONT_NAME}', 'Segoe Script', cursive`;
 const WEEK_HEADING_FONT_URL = `https://fonts.googleapis.com/css2?family=${WEEK_HEADING_FONT_NAME.trim().replace(/\s+/g, '+')}&display=swap`;
-const WEEK_TITLE_FONT = `'${WEEK_TITLE_FONT_NAME}', 'Segoe Script', cursive`;
+const WEEK_TITLE_FONT = `'${WEEK_TITLE_FONT_NAME}', 'Baloo Bhaijaan 2', 'Segoe Script', cursive`;
 const WEEK_TITLE_FONT_URL = `https://fonts.googleapis.com/css2?family=${WEEK_TITLE_FONT_NAME.trim().replace(/\s+/g, '+')}&display=swap`;
 const zoomFor = (width: number) => Math.min(1.3, Math.max(1, 0.8 + width / 2000));
 // same colour order as the month-page bubbles (by category position), as soft pastel tones for the goal cards
@@ -335,25 +338,7 @@ export function WeekPage() {
         return () => { window.cancelAnimationFrame(frame); window.removeEventListener('resize', update); window.removeEventListener('orientationchange', update); };
     }, []);
 
-    useEffect(() => {
-        const fit = () => {
-            const group = titleGroupRef.current; const title = titleRef.current;
-            if (!group || !title) return;
-            const wide = window.innerWidth >= 640;
-            const maxPx = wide ? 34 : 30;
-            const available = wide ? 440 : Math.max(60, group.clientWidth - 2 * 28 - 16);
-            title.style.fontSize = `${maxPx}px`;
-            const natural = title.scrollWidth;
-            if (natural > 0) title.style.fontSize = `${Math.max(11, Math.floor(maxPx * Math.min(1, available / natural)))}px`;
-        };
-        fit();
-        const observer = new ResizeObserver(fit);
-        if (titleGroupRef.current) observer.observe(titleGroupRef.current);
-        window.addEventListener('resize', fit);
-        void document.fonts?.ready.then(fit);
-        document.fonts?.addEventListener?.('loadingdone', fit);
-        return () => { observer.disconnect(); window.removeEventListener('resize', fit); document.fonts?.removeEventListener?.('loadingdone', fit); };
-    }, [weekStart, weekEnd]);
+    // the title size now comes from the .month-title-text CSS (same as the month page), so no auto-fit is needed
 
     function moveWeek(direction: -1 | 1) {
         const target = addDays(weekStart, direction * 7);
@@ -365,11 +350,10 @@ export function WeekPage() {
     const sameMonth = weekStart.getMonth() === weekEnd.getMonth();
     const monthName = (date: Date) => date.toLocaleDateString('en', { month: 'short' });
     // same Allura script as the month title, numbers included
-    const numStyle = { margin: '0 .04em', fontSize: '.78em' } as const;
     const rangeLabel = <>
-        {monthName(weekStart)} <span style={numStyle}>{weekStart.getDate()}</span>
-        <span style={{ margin: '0 .25em', fontSize: '.78em' }}>–</span>
-        {!sameMonth && <>{monthName(weekEnd)} </>}<span style={numStyle}>{weekEnd.getDate()}</span>
+        {monthName(weekStart)} {weekStart.getDate()}
+        <span style={{ margin: '0 .25em' }}>–</span>
+        {!sameMonth && <>{monthName(weekEnd)} </>}{weekEnd.getDate()}
     </>;
 
     const visibleSelections = selections;
@@ -386,13 +370,19 @@ export function WeekPage() {
         <style>{`
             @import url('${WEEK_TITLE_FONT_URL}');
             @import url('${WEEK_HEADING_FONT_URL}');
+            html,body,#root{overflow-x:hidden!important;max-width:100%}
             @keyframes weekPageTurn { 0% { opacity: 0; transform: perspective(1100px) rotateY(-13deg) translateX(44px) scale(.97); filter: blur(3px); } 58% { opacity: 1; transform: perspective(1100px) rotateY(2deg) translateX(-4px) scale(1.005); filter: blur(0); } 100% { opacity: 1; transform: none; filter: none; } }
             .month-shell{isolation:isolate}
             .planner-frame{position:relative;width:100%;height:100%;min-height:0;border-radius:32px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.2);overflow:hidden}
-            @media (max-width:639px){.month-shell{padding:6px 8px}.vision-header{flex-wrap:nowrap;gap:8px;padding:2px 78px 2px 4px}}
-            .wk-scroll{scrollbar-width:thin;scrollbar-color:rgba(116,70,83,.35) transparent}
+            .vision-header{gap:8px}
+            @media (max-width:639px){.month-shell{padding:6px 8px}.vision-header{padding:2px 4px}}
+            .month-title-group{height:44px;position:relative;left:-21px}
+            .month-title-group > button{align-self:center}
+            .month-title-text{font-size:calc(1.25rem - 5px);line-height:1;top:.3em}
+            @media (min-width:640px){.month-title-text{font-size:calc(1.6rem - 5px)}}
+            .wk-scroll{scrollbar-width:thin;scrollbar-color:rgba(116,70,83,.35) transparent;overflow-x:hidden;max-width:100%}.wk-scroll :is(p,h1,h2,h3,h4,li,label,span){overflow-wrap:anywhere}
             .wk-scroll::-webkit-scrollbar{width:6px}.wk-scroll::-webkit-scrollbar-thumb{background:rgba(116,70,83,.3);border-radius:99px}
-            .wk-h{display:inline-block;font-family:var(--wk-heading-font);font-weight:400;letter-spacing:.04em;line-height:1.2;margin:0;padding:0 .08em .06em;color:#d29ca8;filter:drop-shadow(0 .035em 0 rgba(110,55,70,.7)) drop-shadow(0 .07em .05em rgba(80,38,52,.55)) drop-shadow(0 .14em .14em rgba(80,38,52,.25))}
+            .wk-h{display:inline-block;font-family:var(--wk-heading-font);font-weight:400;letter-spacing:.04em;line-height:1.2;margin:0;padding:0 .08em .06em;color:${WEEK_HEADING_COLOR}}
             .wk-pill{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(231,144,174,.6);background:linear-gradient(90deg,#fffafa,#fce8ef,#fffafa);color:#8f4f69;font-size:12px;font-weight:600;box-shadow:0 6px 16px rgba(201,111,145,.18);transition:transform .2s,box-shadow .2s;cursor:pointer}
             .wk-cta{height:40px;padding:0 18px;font-size:13px;border:0;color:#fff;background:linear-gradient(135deg,#ec93b0,#c96f91);box-shadow:0 10px 22px rgba(201,111,145,.38)}
             .wk-cta:hover{box-shadow:0 14px 28px rgba(201,111,145,.5)}
@@ -412,21 +402,21 @@ export function WeekPage() {
             @media(prefers-reduced-motion:reduce){.month-page-turn,.wk-rise,.wk-pop,.wk-spark,.wk-stamp,.wk-bob{animation:none!important}}
         `}</style>
         <section className="relative mx-auto flex min-h-0 w-full max-w-[620px] flex-col gap-[6px] overflow-visible pb-[72px] lg:max-w-[1020px] lg:pb-0">
-            <header className="vision-header relative flex shrink-0 flex-nowrap items-center gap-3 px-3 py-3 pr-[78px] sm:px-7 sm:py-4 lg:min-h-[56px] lg:px-4 lg:py-2">
-                <button type="button" onClick={() => setSidebarOpen(true)} className="grid size-11 shrink-0 place-items-center rounded-2xl border-2 border-[#f5c4d5] bg-[#fffafa] text-[#c96f91] shadow-sm lg:hidden" aria-label="Open sidebar"><Menu className="size-5" /></button>
+            <header className="vision-header relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center sm:px-7 sm:py-4 lg:min-h-[62px] lg:px-4 lg:py-1">
+                <div className="flex items-center"><button type="button" onClick={() => setSidebarOpen(true)} className="grid size-11 shrink-0 place-items-center rounded-2xl border-2 border-[#f5c4d5] bg-[#fffafa] text-[#c96f91] shadow-sm lg:hidden" aria-label="Open sidebar"><Menu className="size-5" /></button></div>
                 <div
                     ref={titleGroupRef}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-1 sm:absolute sm:left-1/2 sm:top-1/2 sm:flex-none sm:-translate-x-1/2 sm:-translate-y-1/2 sm:justify-center sm:gap-4"
+                    className="month-title-group flex items-center justify-center gap-1 sm:gap-3"
                     onPointerDown={(event) => { swipeStartX.current = event.clientX; }}
                     onPointerUp={(event) => { const start = swipeStartX.current; swipeStartX.current = null; if (start === null) return; const delta = event.clientX - start; if (Math.abs(delta) > 52) moveWeek(delta < 0 ? 1 : -1); }}
                     onPointerCancel={() => { swipeStartX.current = null; }}
                     aria-label="Change planning week"
                 >
-                    <button type="button" onClick={() => moveWeek(-1)} aria-label="Previous week" className="grid size-7 shrink-0 place-items-center rounded-full bg-white/55 text-[#ed648b] shadow-[0_8px_20px_rgba(58,34,44,.20)] transition hover:bg-white/90 sm:size-10"><ChevronLeft className="size-5" /></button>
-                    <div className="min-w-0 flex-1 select-none text-center sm:flex-none">
-                        <h1 ref={titleRef} className="relative m-0 whitespace-nowrap font-normal leading-none" style={{ fontFamily: WEEK_TITLE_FONT, color: '#68424d', textTransform: 'lowercase', letterSpacing: '.02em', top: 0, padding: '0 .15em', transform: 'rotate(-1.5deg)', textShadow: '0 1px 0 rgba(255,255,255,.7), .03em .04em 0 rgba(138,58,82,.22)' }}>{rangeLabel}</h1>
+                    <button type="button" onClick={() => moveWeek(-1)} aria-label="Previous week" className="grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronLeft className="size-4" /></button>
+                    <div className="select-none text-center">
+                        <h1 ref={titleRef} className="month-title-text relative m-0 whitespace-nowrap font-normal leading-none" style={{ fontFamily: WEEK_TITLE_FONT, color: WEEK_TITLE_COLOR, letterSpacing: '.04em' }}>{rangeLabel}</h1>
                     </div>
-                    <button type="button" onClick={() => moveWeek(1)} aria-label="Next week" className="grid size-7 shrink-0 place-items-center rounded-full bg-white/55 text-[#ed648b] shadow-[0_8px_20px_rgba(58,34,44,.20)] transition hover:bg-white/90 sm:size-10"><ChevronRight className="size-5" /></button>
+                    <button type="button" onClick={() => moveWeek(1)} aria-label="Next week" className="grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronRight className="size-4" /></button>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                     <AddButton onClick={() => { setPickerOpen(true); setAddedCount(0); setSearch(''); setEditingGoal(null); }} ariaLabel="Add a goal to this week" className="vision-quick-add" />
@@ -437,7 +427,7 @@ export function WeekPage() {
                 <SharedSidebar open={sidebarOpen} close={() => setSidebarOpen(false)} activePage="week" />
                 <section key={dateKey(weekStart)} className="planner-frame month-page-turn" style={{ animation: 'weekPageTurn 820ms cubic-bezier(.22,.8,.25,1) both', transformOrigin: 'left center', boxShadow: '0 18px 45px rgba(91,39,52,.12)' }}>
                     {error && <p className="absolute inset-x-2 top-2 z-50 rounded-xl bg-red-100/90 px-3 py-2 text-xs font-semibold text-red-900" role="alert">{error}</p>}
-                    <div ref={scrollRef} className="wk-scroll absolute inset-0 overflow-y-auto overscroll-contain px-4 pb-8 pt-5 sm:px-8 sm:pt-7 lg:px-10"><ZoomBox zoom={zoom}>
+                    <div ref={scrollRef} className="wk-scroll absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-8 pt-5 sm:px-8 sm:pt-7 lg:px-10"><ZoomBox zoom={zoom}>
                         {loading ? <p className="py-24 text-center text-sm text-[#806a71]">Preparing this week...</p> : <>
                             {(!showingToday || !isPlanned) && <div className="mb-5 flex flex-col items-center gap-2 text-center">
                                 {!isPlanned && <p className="max-w-md text-xs leading-5 text-[#806a71]"><b className="font-semibold text-[#633f49]">This week is waiting for your plan.</b> Choose goals, set their days, then tap Finish week.</p>}
@@ -548,7 +538,7 @@ export function WeekPage() {
 
         {newGoalOpen && <Modal onClose={() => setNewGoalOpen(false)}><div className="flex items-center justify-between gap-3"><h2 className="wk-h text-[2rem]">Add a new goal</h2><CloseButton onClick={() => setNewGoalOpen(false)} /></div><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#9b6171]">Goal<input value={newTitle} onChange={(event) => setNewTitle(event.target.value)} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]" /></label><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#9b6171]">Category<select value={newCategoryId} onChange={(event) => setNewCategoryId(event.target.value)} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]">{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><ScheduleEditor title={newTitle || 'New goal'} type={scheduleType} setType={setScheduleType} times={times} setTimes={setTimes} weekdays={weekdays} setWeekdays={setWeekdays} oneTimeIndex={oneTimeIndex} setOneTimeIndex={setOneTimeIndex} onSave={() => void createAndAddGoal()} saving={saving} hideBack onBack={() => undefined} /></Modal>}
         {editingSelection && <Modal onClose={() => setEditingSelection(null)}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#9b6171]">Edit schedule</p><h2 className="wk-h mt-1 break-words text-[1.9rem]">{editingSelection.title}</h2></div><CloseButton onClick={() => setEditingSelection(null)} /></div><ScheduleEditor habit={habitGoalIds.has(editingSelection.goalId)} title={editingSelection.title} type={scheduleType} setType={setScheduleType} times={times} setTimes={setTimes} weekdays={weekdays} setWeekdays={setWeekdays} oneTimeIndex={oneTimeIndex} setOneTimeIndex={setOneTimeIndex} onBack={() => setEditingSelection(null)} onSave={() => void saveSelectionSchedule()} saving={saving} hideBack hideTitle saveLabel="Save changes" /></Modal>}
-        {pendingDelete && <Modal onClose={() => setPendingDelete(null)}><div className="text-center"><div className="mx-auto grid size-12 place-items-center rounded-full bg-red-100"><Trash2 className="size-5 text-red-700" /></div><h2 className="wk-h mt-3 text-[2rem]">Remove this goal?</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#806a71]">The generated daily tasks will be removed. The original monthly goal will stay.</p><div className="mt-5 flex justify-center gap-3"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-full border border-[#d9adb6] bg-white/80 px-5 py-2.5 text-sm font-semibold text-[#593f48]">Cancel</button><button type="button" onClick={() => void confirmRemoveSelection()} className="rounded-full bg-[#a43b48] px-5 py-2.5 text-sm font-semibold text-white">Remove from week</button></div></div></Modal>}
+        {pendingDelete && <Modal onClose={() => setPendingDelete(null)}><div className="text-center"><div className="mx-auto grid size-10 place-items-center rounded-full bg-red-100"><Trash2 className="size-4 text-red-700" /></div><h2 className="wk-h mt-2 text-[1.6rem]">Remove this goal?</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#806a71]">The generated daily tasks will be removed. The original monthly goal will stay.</p><div className="mt-4 flex justify-center gap-2"><button type="button" onClick={() => setPendingDelete(null)} className="rounded-full border border-[#d9adb6] bg-white/80 px-4 py-1.5 text-xs font-semibold text-[#593f48]">Cancel</button><button type="button" onClick={() => void confirmRemoveSelection()} className="rounded-full bg-[#a43b48] px-4 py-1.5 text-xs font-semibold text-white">Remove from week</button></div></div></Modal>}
     </main>;
 }
 
@@ -557,8 +547,8 @@ function CloseButton({ onClick }: { onClick: () => void }) { return <button type
 function Modal({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
     return createPortal(
         <div className="fixed inset-0 z-[300] grid place-items-center bg-[#3a222c]/55 p-4 backdrop-blur-sm" onPointerDown={onClose}>
-            <section onPointerDown={(event) => event.stopPropagation()} className="wk-modal max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-[28px] border border-white/70 bg-[#fffafa] p-5 text-[#493038] shadow-[0_24px_60px_rgba(58,34,44,.35)] sm:p-7" style={{ fontFamily: "'Roboto', system-ui, sans-serif", backgroundImage: `url(${modalBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-                <ZoomBox zoom={zoomFor(typeof window === 'undefined' ? 800 : Math.min(window.innerWidth, 1100) * 0.9)}>{children}</ZoomBox>
+            <section onPointerDown={(event) => event.stopPropagation()} className="wk-modal max-h-[88dvh] w-full max-w-xl overflow-y-auto overflow-x-hidden rounded-[28px] border border-white/70 bg-[#fffafa] p-5 text-[#493038] shadow-[0_24px_60px_rgba(58,34,44,.35)] sm:p-7" style={{ fontFamily: "'Roboto', system-ui, sans-serif", backgroundImage: `url(${modalBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+                <ZoomBox zoom={Math.min(1.12, zoomFor(typeof window === 'undefined' ? 800 : Math.min(window.innerWidth, 1100) * 0.9))}>{children}</ZoomBox>
             </section>
         </div>,
         document.body,
@@ -598,15 +588,15 @@ function ZoomBox({ zoom, children }: { zoom: number; children: React.ReactNode }
 
 function ScheduleEditor({ habit = false, title, type, setType, times, setTimes, weekdays, setWeekdays, oneTimeIndex, setOneTimeIndex, onBack, onSave, hideBack = false, hideTitle = false, saving, saveLabel = 'Add to this week' }: { habit?: boolean; title: string; type: ScheduleType; setType: (v: ScheduleType) => void; times: number; setTimes: (v: number) => void; weekdays: number[]; setWeekdays: (v: number[]) => void; oneTimeIndex: number; setOneTimeIndex: (v: number) => void; onBack: () => void; onSave: () => void; hideBack?: boolean; hideTitle?: boolean; saving: boolean; saveLabel?: string }) {
     const options = ([['daily', 'Every day'], ['times_per_week', 'Number of times'], ['specific_days', 'Specific days'], ['one_time', 'One time']] as [ScheduleType, string][]).filter(([value]) => !habit || value === 'daily' || value === 'specific_days' || value === 'times_per_week');
-    const field = 'mt-4 h-11 rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm text-[#3b2830]';
-    return <div className="mt-5">
+    const field = 'mt-3 h-10 rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm text-[#3b2830]';
+    return <div className="mt-3">
         {!hideBack && <button type="button" onClick={onBack} className="text-sm font-semibold text-[#744653]">← Choose another</button>}
         {!hideTitle && <h3 className="m-0 mt-3 flex items-center gap-2 text-lg font-semibold text-[#3b2830]"><Target className="size-5 shrink-0 text-[#9b6171]" /><span className="min-w-0 break-words">{title}</span></h3>}
 
-        <div className="mt-5 flex flex-wrap justify-center gap-4">{options.map(([value, label]) => <button key={value} type="button" onClick={() => setType(value)} aria-pressed={type === value} className={`flex size-[112px] items-center justify-center rounded-full p-3 text-center text-[13px] font-semibold leading-tight transition duration-300 ease-out hover:-translate-y-1 hover:scale-110 hover:shadow-[0_22px_28px_rgba(60,25,40,.5),0_4px_6px_rgba(60,25,40,.35)] active:scale-95 ${type === value ? 'scale-105 bg-[#f8c9da] text-[#5b2f3b] shadow-[0_14px_22px_rgba(60,25,40,.48),0_3px_5px_rgba(60,25,40,.32)] ring-[3px] ring-[#d9788f]' : 'bg-white/90 text-[#6b2c46] shadow-[0_12px_18px_rgba(60,25,40,.42),0_3px_5px_rgba(60,25,40,.32)]'}`}>{label}</button>)}</div>
+        <div className="mt-3 flex flex-wrap justify-center gap-3">{options.map(([value, label]) => <button key={value} type="button" onClick={() => setType(value)} aria-pressed={type === value} className={`flex size-[88px] items-center justify-center rounded-full p-2 text-center text-[12px] font-semibold leading-tight transition duration-300 ease-out hover:-translate-y-1 hover:scale-110 hover:shadow-[0_22px_28px_rgba(60,25,40,.5),0_4px_6px_rgba(60,25,40,.35)] active:scale-95 ${type === value ? 'scale-105 bg-[#f8c9da] text-[#5b2f3b] shadow-[0_14px_22px_rgba(60,25,40,.48),0_3px_5px_rgba(60,25,40,.32)] ring-[3px] ring-[#d9788f]' : 'bg-white/90 text-[#6b2c46] shadow-[0_12px_18px_rgba(60,25,40,.42),0_3px_5px_rgba(60,25,40,.32)]'}`}>{label}</button>)}</div>
         {type === 'times_per_week' && <select value={times} onChange={(e) => setTimes(Number(e.target.value))} className={field}>{[1, 2, 3, 4, 5, 6, 7].map((v) => <option key={v}>{v}</option>)}</select>}
-        {type === 'specific_days' && <div className="mt-4 flex flex-wrap gap-2">{DAYS.map((name, index) => <button key={name} type="button" onClick={() => setWeekdays(weekdays.includes(index) ? weekdays.filter((day) => day !== index) : [...weekdays, index])} className={`h-10 min-w-12 rounded-full px-3 text-xs font-semibold transition ${weekdays.includes(index) ? 'bg-[#744653] text-white' : 'bg-[#f7dde3] text-[#68424d] hover:bg-[#f3cfd8]'}`}>{name.slice(0, 3)}</button>)}</div>}
+        {type === 'specific_days' && <div className="mt-3 flex flex-wrap gap-2">{DAYS.map((name, index) => <button key={name} type="button" onClick={() => setWeekdays(weekdays.includes(index) ? weekdays.filter((day) => day !== index) : [...weekdays, index])} className={`h-9 min-w-11 rounded-full px-2.5 text-xs font-semibold transition ${weekdays.includes(index) ? 'bg-[#744653] text-white' : 'bg-[#f7dde3] text-[#68424d] hover:bg-[#f3cfd8]'}`}>{name.slice(0, 3)}</button>)}</div>}
         {type === 'one_time' && <select value={oneTimeIndex} onChange={(e) => setOneTimeIndex(Number(e.target.value))} className={field}>{DAYS.map((name, index) => <option key={name} value={index}>{name}</option>)}</select>}
-        <button type="button" disabled={saving} onClick={onSave} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6] disabled:opacity-50">{saving ? 'Saving...' : <><Check className="size-4" />{saveLabel}</>}</button>
+        <button type="button" disabled={saving} onClick={onSave} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6] disabled:opacity-50">{saving ? 'Saving...' : <><Check className="size-4" />{saveLabel}</>}</button>
     </div>;
 }

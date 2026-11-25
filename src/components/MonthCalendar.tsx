@@ -247,7 +247,6 @@ export function MonthCalendar({
     const [appointments, setAppointments] = useState<Appointment[]>([]);
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [appointmentTitle, setAppointmentTitle] = useState('');
-    const [appointmentTime, setAppointmentTime] = useState('');
     const [formOpen, setFormOpen] = useState(false);
     const [dayOpen, setDayOpen] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -461,7 +460,6 @@ export function MonthCalendar({
         onChooseDate?.(date);
         setSelectedDate(key);
         setAppointmentTitle('');
-        setAppointmentTime('');
         setFormError('');
         const hasAppointments = appointmentDates.has(key);
         setDayOpen(hasAppointments);
@@ -470,7 +468,6 @@ export function MonthCalendar({
 
     function openAdditionalAppointment() {
         setAppointmentTitle('');
-        setAppointmentTime('');
         setFormError('');
         setDayOpen(false);
         setFormOpen(true);
@@ -490,7 +487,7 @@ export function MonthCalendar({
         }
         const { data, error: insertError } = await supabase
             .from('calendar_appointments')
-            .insert({ user_id: session.user.id, title, appointment_date: selectedDate, appointment_time: appointmentTime || null })
+            .insert({ user_id: session.user.id, title, appointment_date: selectedDate, appointment_time: null })
             .select('id, title, appointment_date, appointment_time')
             .single();
         if (insertError || !data) {
@@ -509,7 +506,6 @@ export function MonthCalendar({
         // saved: just go back to the calendar
         setFormOpen(false);
         setAppointmentTitle('');
-        setAppointmentTime('');
         setSaving(false);
     }
 
@@ -632,7 +628,6 @@ export function MonthCalendar({
                                         <span className="appt-item-num" aria-hidden="true">{index + 1}</span>
                                         <div className="appt-item-body">
                                             <p className="appt-item-title">{item.title}</p>
-                                            {item.appointmentTime && <p className="appt-item-time">{item.appointmentTime.slice(0, 5)}</p>}
                                         </div>
                                     </li>
                                 ))}
@@ -664,10 +659,6 @@ export function MonthCalendar({
                         <div className="appt-form">
                             <label className="appt-field">Appointment
                                 <input autoFocus required value={appointmentTitle} onChange={(event) => setAppointmentTitle(event.target.value)} placeholder="Appointment name" className="appt-input" />
-                            </label>
-                            <label className="appt-field">
-                                <span>Time <small>(optional)</small></span>
-                                <input type="time" value={appointmentTime} onChange={(event) => setAppointmentTime(event.target.value)} className="appt-input" />
                             </label>
                             {formError && <p role="alert" className="appt-error">{formError}</p>}
                             <button type="submit" disabled={saving || !appointmentTitle.trim()} className="appt-save">{saving ? 'Saving...' : 'Save appointment'}</button>

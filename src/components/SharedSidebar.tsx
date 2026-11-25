@@ -72,7 +72,7 @@ const Z_SIDEBAR = 2147483647;
 
 // Everything is sized from the viewport height, so the whole list always fits on screen (no scrolling)
 // and looks the same on every page. Tall screens get the original sizes.
-const ASIDE_STYLE: CSSProperties = { zIndex: Z_SIDEBAR, padding: 'clamp(.5rem,2.2dvh,1.25rem) 1rem', scrollbarWidth: 'none' };
+const ASIDE_STYLE: CSSProperties = { padding: 'clamp(.5rem,2.2dvh,1.25rem) 1rem', scrollbarWidth: 'none' };
 const LOGO_STYLE: CSSProperties = { width: 'clamp(2.25rem,5.5dvh,3rem)', height: 'clamp(2.25rem,5.5dvh,3rem)' };
 const NAV_STYLE: CSSProperties = { marginTop: 'clamp(.5rem,3.2dvh,2.75rem)', display: 'flex', flexDirection: 'column', gap: 'clamp(.2rem,1.1dvh,.75rem)' };
 const ITEM_STYLE: CSSProperties = { padding: 'clamp(.2rem,.9dvh,.6875rem) .75rem', fontSize: 'clamp(.8rem,1.9dvh,1rem)' };
@@ -219,6 +219,9 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
         <style>{`
             @keyframes fmBounce{0%{transform:scale(1)}30%{transform:scale(1.09) rotate(-1deg)}60%{transform:scale(.98)}80%{transform:scale(1.04)}100%{transform:scale(1)}}
             @keyframes fmIcon{0%{transform:scale(1)}30%{transform:scale(1.5) rotate(-10deg)}60%{transform:scale(.92)}100%{transform:scale(1)}}
+            /* phone: the menu drawer sits above everything. desktop (lg and up): the menu is a fixed column, so every window that opens covers it */
+            .shared-sidebar{z-index:${Z_SIDEBAR}}
+            @media (min-width:1024px){.shared-sidebar{z-index:200}}
             .fm-bounce{animation:fmBounce 1.1s cubic-bezier(.34,1.4,.64,1)}
             .fm-bounce>span:first-child{animation:fmIcon 1.1s cubic-bezier(.34,1.4,.64,1)}
         `}</style>
