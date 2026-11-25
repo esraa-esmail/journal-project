@@ -201,14 +201,7 @@ function readYearCache(cacheKey: string): YearCache | null {
 }
 
 // where the brain sits until the user moves it: centred at the bottom, under the two columns of bubbles
-// wide boards (desktop / landscape): the brain sits in the middle of the board, with a bubble column on each side
-const isWideBoard = (board: { w: number; h: number }) => board.w >= board.h * 1.15;
 function defaultBrainLayout(board: { w: number; h: number }): BubbleLayout {
-    if (isWideBoard(board)) {
-        const wideHeight = Math.min(board.h * 0.45, (board.w * 0.3) / 1.18);
-        const wideWidthPct = ((wideHeight * 1.18) / board.w) * 100;
-        return { left: (100 - wideWidthPct) / 2, top: ((board.h - wideHeight) / 2 / board.h) * 100, width: wideWidthPct, rotation: 0 };
-    }
     const boxHeight = Math.min(board.h * 0.21, (board.w * 0.5) / 1.18);
     const widthPct = ((boxHeight * 1.18) / board.w) * 100;
     return { left: (100 - widthPct) / 2, top: Math.max(0, ((board.h - boxHeight - 6) / board.h) * 100), width: widthPct, rotation: 0 };
@@ -273,13 +266,13 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const [categories, setCategories] = useState<Category[]>(cachedMonth?.categories ?? []);
     const [loadingMonth, setLoadingMonth] = useState(!cachedMonth);
     const [openId, setOpenId] = useState<string | null>(null);
-    const bubbleLayoutKey = `category-bubble-layout-v13-${selectedMonthKey}`;
+    const bubbleLayoutKey = `category-bubble-layout-v12-${selectedMonthKey}`;
     const [bubbleLayouts, setBubbleLayouts] = useState<Record<string, BubbleLayout>>(() => {
         try { return JSON.parse(localStorage.getItem(bubbleLayoutKey) ?? '{}') as Record<string, BubbleLayout>; }
         catch { return {}; }
     });
     const dragStartPoint = useRef<{ x: number; y: number } | null>(null);
-    const brainLayoutKey = `mind-brain-layout-v3-${selectedMonthKey}`;
+    const brainLayoutKey = `mind-brain-layout-v2-${selectedMonthKey}`;
     // null = the user never moved the brain, so the default (bottom centre) is used and nothing is saved
     const [savedBrainLayout, setSavedBrainLayout] = useState<BubbleLayout | null>(() => {
         try { const raw = localStorage.getItem(brainLayoutKey); return raw ? JSON.parse(raw) as BubbleLayout : null; }
@@ -662,11 +655,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
 
     function defaultBubbleLayout(index: number): BubbleLayout {
         const slot = thoughtBubblePositions[index % thoughtBubblePositions.length];
-        if (isWideBoard(boardSize)) {
-            // wide screen: two tidy columns (left / right) with three rows spread over the full height, so nothing overlaps or is cut off
-            const row = Math.min(2, Math.floor(index / 2));
-            return { left: parseFloat(slot.left), top: index < 6 ? [0, 50, 100][row] : parseFloat(slot.top), width: 40 };
-        }
         return { left: parseFloat(slot.left), top: parseFloat(slot.top), width: parseFloat(slot.width) };
     }
 
