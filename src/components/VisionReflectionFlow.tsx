@@ -10,10 +10,14 @@ type Question = { id: string; en: string; ar: string; type: 'one' | 'many' | 'te
 type Progress = { stage: 'root' | 'branch' | 'common' | 'done'; branch: Branch | null; index: number; answers: Answers; completed: boolean };
 type Props = { onFinish: () => void; clearSignal?: number };
 const EMPTY: Progress = { stage: 'root', branch: null, index: 0, answers: {}, completed: false };
-// a copy of the progress is also kept on this device, so it survives even when the database can't be reached
+// a copy of the progress is also kept on this device, so it survives even when the database can't be reached.
+// The copy is stored PER ACCOUNT: one browser can be used by several accounts, and each must only ever see its own answers.
 const LOCAL_KEY = 'vision_reflection_progress';
-function readLocal(): { p: Progress; at: number } | null { try { const raw = localStorage.getItem(LOCAL_KEY); return raw ? JSON.parse(raw) : null } catch { return null } }
-function writeLocal(p: Progress) { try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ p, at: Date.now() })) } catch { /* storage unavailable */ } }
+const localKey = (uid: string) => `${LOCAL_KEY}:${uid}`;
+function readLocal(uid: string): { p: Progress; at: number } | null { try { const raw = localStorage.getItem(localKey(uid)); return raw ? JSON.parse(raw) : null } catch { return null } }
+function writeLocal(uid: string, p: Progress) { try { localStorage.setItem(localKey(uid), JSON.stringify({ p, at: Date.now() })) } catch { /* storage unavailable */ } }
+// the old copy had no owner (one shared key for every account on this device), so it can't be trusted: remove it
+function dropSharedLocal() { try { localStorage.removeItem(LOCAL_KEY) } catch { /* storage unavailable */ } }
 // true when the person has really answered something (the chosen starting sentence alone doesn't count)
 function hasRealAnswers(a: Answers) { return Object.entries(a).some(([k, v]) => k !== 'root' && (Array.isArray(v) ? v.length > 0 : typeof v === 'string' && v.trim().length > 0)) }
 // a saved position can point past the end when the list of questions got shorter: bring it back to the last question
@@ -80,21 +84,26 @@ const common: Question[] = [
 
 export function VisionReflectionFlow({ onFinish, clearSignal = 0 }: Props) {
     const [p, setP] = useState<Progress>(EMPTY), [loaded, setLoaded] = useState(false), [resume, setResume] = useState(false), [intro, setIntro] = useState(true), [prev, setPrev] = useState<Progress | null>(null), [choice, setChoice] = useState<Branch | null>(null), [error, setError] = useState('');
-    const latest = useRef<Progress>(EMPTY), dirty = useRef(false);
+    const latest = useRef<Progress>(EMPTY), dirty = useRef(false), uid = useRef<string | null>(null);
     latest.current = p;
     useEffect(() => { void load() }, []);
     useEffect(() => { if (!loaded || p.stage === 'root') return; dirty.current = true; const t = window.setTimeout(() => { dirty.current = false; if (latest.current.stage !== 'root') void save(latest.current) }, 500); return () => clearTimeout(t) }, [p.answers, loaded]);
     useEffect(() => () => { if (dirty.current && latest.current.stage !== 'root') void save(latest.current) }, []);
     async function load() {
         let remote: { p: Progress; at: number } | null = null;
+        dropSharedLocal();
+        // who is signed in (read from the stored session, so it also works offline)
+        try { const { data: { session } } = await supabase.auth.getSession(); uid.current = session?.user?.id ?? null } catch { uid.current = null }
         try {
             const { data: { user } } = await supabase.auth.getUser();
             if (user) {
+                uid.current = user.id;
                 const { data } = await supabase.from('vision_reflections').select('stage,branch,question_index,answers,completed,updated_at').eq('user_id', user.id).maybeSingle();
                 if (data) remote = { p: { stage: data.stage, branch: data.branch, index: data.question_index || 0, answers: data.answers || {}, completed: !!data.completed }, at: data.updated_at ? Date.parse(data.updated_at) : 0 };
             }
         } catch { /* not signed in or offline: use the copy saved on this device */ }
-        const local = readLocal();
+        // only this account's own copy is ever used; nobody signed in = nothing to restore
+        const local = uid.current ? readLocal(uid.current) : null;
         const newest = local && (!remote || local.at > remote.at) ? local : remote;
         // answers belong to the year they were saved in: in a new year everything starts again from the beginning
         const best = newest && newest.at && new Date(newest.at).getFullYear() === new Date().getFullYear() ? newest : null;
@@ -106,7 +115,7 @@ export function VisionReflectionFlow({ onFinish, clearSignal = 0 }: Props) {
         }
         setLoaded(true);
     }
-    async function save(next: Progress) { writeLocal(next); setError(''); const { data: { user } } = await supabase.auth.getUser(); if (!user) { setError('Please sign in to save your answers.'); return } const { error: e } = await supabase.from('vision_reflections').upsert({ user_id: user.id, stage: next.stage, branch: next.branch, question_index: next.index, answers: next.answers, completed: next.completed, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }); if (e) setError(e.message) }
+    async function save(next: Progress) { if (uid.current) writeLocal(uid.current, next); setError(''); const { data: { user } } = await supabase.auth.getUser(); if (!user) { setError('Please sign in to save your answers.'); return } const { error: e } = await supabase.from('vision_reflections').upsert({ user_id: user.id, stage: next.stage, branch: next.branch, question_index: next.index, answers: next.answers, completed: next.completed, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }); if (e) setError(e.message) }
     // on the first screen, remember the picked sentence (or that nothing is picked) so it is the same after closing and reopening
     function saveRoot(branch: Branch | null) { void save({ ...(prev ?? EMPTY), stage: 'root', branch, index: 0, completed: false }) }
     function commit(next: Progress) { setP(next); void save(next) }
