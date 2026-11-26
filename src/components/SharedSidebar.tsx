@@ -1,4 +1,4 @@
-import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, MessageCircleHeart, Sparkles, Sun, WalletCards, X } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Sparkles, Sun, WalletCards, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,6 +8,7 @@ import { MonthCalendar } from './MonthCalendar';
 import { MonthMoneySetup } from './MonthMoneySetup';
 import { MonthlyOverviewButton } from '../pages/MonthlyOverviewPage';
 import { FutureMessageModal, useSmartNotifications, type FlyFrom, type SmartNotification } from '../components/NotificationsPage';
+import { supabase } from '../lib/supabase';
 import letterBox from './letter-box.png';
 
 export type SidebarNotice = {
@@ -92,6 +93,20 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
         peekRef.current = true; setPeek(true);
         window.clearTimeout(peekTimer.current);
         peekTimer.current = window.setTimeout(() => { peekRef.current = false; setPeek(false); }, ms);
+    };
+    const [loggingOut, setLoggingOut] = useState(false);
+    const logout = async () => {
+        if (loggingOut) return;
+        setLoggingOut(true);
+        try {
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+            // full reload: nothing of the previous account stays in memory, and the app sends a signed-out visitor to the login screen
+            window.location.assign('/');
+        } catch (error) {
+            console.error('Failed to log out:', error);
+            setLoggingOut(false);
+        }
     };
     const closeAll = () => { window.clearTimeout(peekTimer.current); peekRef.current = false; setPeek(false); close(); };
     useEffect(() => () => window.clearTimeout(peekTimer.current), []);
@@ -240,6 +255,20 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
                     </div>;
                 })}
             </nav>
+
+            {/* log out comes straight after the menu items (not pinned to the screen's bottom edge, where phone toolbars can hide it) */}
+            <div style={{ paddingTop: 'clamp(.75rem,2.5dvh,1.5rem)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + .5rem)' }}>
+                <button
+                    type="button"
+                    onClick={() => void logout()}
+                    disabled={loggingOut}
+                    style={ITEM_STYLE}
+                    className="flex w-full items-center gap-3 rounded-[22px] border border-[#f0c6d2] bg-transparent text-left font-semibold text-[#9a5470] transition-all duration-200 hover:bg-white/60 disabled:opacity-60"
+                >
+                    <span style={ICON_STYLE} className="grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#fff8fb] to-[#f2cada] text-[#da79a0] shadow-[inset_0_0_0_1px_rgba(255,255,255,.75)]"><LogOut className="size-[18px]" /></span>
+                    <span className="flex-1">{loggingOut ? 'Logging out…' : 'Log out'}</span>
+                </button>
+            </div>
         </aside>
     </>;
 
