@@ -1,5 +1,5 @@
 import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, MessageCircleHeart, Sparkles, Sun, WalletCards, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { FutureLetterWindow, type FutureLetter } from './FutureLetterWindow';
@@ -82,9 +82,35 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     const navigateRouter = useNavigate();
     const { pathname } = useLocation();
     const [notificationsOpen, setNotificationsOpen] = useState(false);
+    // phone only: the menu can slide out by itself for a moment, just to show the "future message" animation
+    const [peek, setPeek] = useState(false);
+    const peekRef = useRef(false), openRef = useRef(open), peekTimer = useRef<number | undefined>(undefined);
+    openRef.current = open;
+    const isPhone = () => typeof window !== 'undefined' && !window.matchMedia('(min-width:1024px)').matches;
+    const peekMenu = (ms: number) => {
+        if (!isPhone()) return;
+        peekRef.current = true; setPeek(true);
+        window.clearTimeout(peekTimer.current);
+        peekTimer.current = window.setTimeout(() => { peekRef.current = false; setPeek(false); }, ms);
+    };
+    const closeAll = () => { window.clearTimeout(peekTimer.current); peekRef.current = false; setPeek(false); close(); };
+    useEffect(() => () => window.clearTimeout(peekTimer.current), []);
+    // while the future-letter window is open the menu stays hidden, whichever page opened the window
+    const [letterOpen, setLetterOpen] = useState(false);
+    const closeRef = useRef(close); closeRef.current = close;
+    useEffect(() => {
+        const on = () => { setLetterOpen(true); closeRef.current(); };
+        const off = () => setLetterOpen(false);
+        window.addEventListener('future-letter-opened', on);
+        window.addEventListener('future-letter-closed', off);
+        return () => { window.removeEventListener('future-letter-opened', on); window.removeEventListener('future-letter-closed', off); };
+    }, []);
+    const drawerOpen = open && !letterOpen;
+    openRef.current = drawerOpen;
+    const shown = drawerOpen || peek;
     // the month panels open right here, on top of whatever page this is
     const [monthPanel, setMonthPanel] = useState<MonthPanel | null>(null);
-    const navigate = (href: string) => { navigateRouter(href); close(); };
+    const navigate = (href: string) => { navigateRouter(href); closeAll(); };
     const smart = useSmartNotifications();
     const markReadSafely = async (notification: SmartNotification) => {
         try {
@@ -123,6 +149,7 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
 
 
     const saveFutureMessage = (letter: FutureLetter) => {
+        peekMenu(6000); // the menu comes out so the letter can fly into "Future Messages"
         try {
             const stored = JSON.parse(localStorage.getItem(FUTURE_MESSAGES_KEY) ?? '[]');
             const list = Array.isArray(stored) ? stored : [];
@@ -133,9 +160,15 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     };
 
     useEffect(() => {
-        const pop = () => { setFmBounce(true); window.setTimeout(() => setFmBounce(false), 1400); };
+        const pop = () => {
+            const slideIn = isPhone() && !openRef.current && !peekRef.current;
+            peekMenu(2600);
+            window.setTimeout(() => { setFmBounce(true); window.setTimeout(() => setFmBounce(false), 1400); }, slideIn ? 320 : 0);
+        };
+        const saving = () => peekMenu(6000);
         window.addEventListener('future-letter-arrived', pop);
-        return () => window.removeEventListener('future-letter-arrived', pop);
+        window.addEventListener('future-letter-saving', saving);
+        return () => { window.removeEventListener('future-letter-arrived', pop); window.removeEventListener('future-letter-saving', saving); };
     }, []);
 
     const handlers: Partial<Record<NavAction, () => void>> = {
@@ -166,21 +199,21 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
                 navigate(item.fallback);
                 return;
             }
-            if (item.action !== 'future-messages') close();
+            close();
             return;
         }
         if (item.href) navigate(item.href);
     };
 
     const sidebarLayer = <>
-        {open && <button type="button" onClick={close} aria-label="Close navigation" style={{ zIndex: Z_BACKDROP }} className="fixed inset-0 bg-[#543944]/40 backdrop-blur-sm lg:hidden" />}
-        <aside aria-label="Main navigation" style={ASIDE_STYLE} className={`shared-sidebar fixed inset-y-0 left-0 flex w-[268px] flex-col overflow-y-auto border-r border-[#f3c5d5] bg-[#fceff3] shadow-[18px_0_45px_rgba(81,38,52,.15)] transition-transform duration-300 [&::-webkit-scrollbar]:hidden ${open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
+        {drawerOpen && <button type="button" onClick={closeAll} aria-label="Close navigation" style={{ zIndex: Z_BACKDROP }} className="fixed inset-0 bg-[#543944]/40 backdrop-blur-sm lg:hidden" />}
+        <aside aria-label="Main navigation" style={ASIDE_STYLE} className={`shared-sidebar fixed inset-y-0 left-0 flex w-[268px] flex-col overflow-y-auto border-r border-[#f3c5d5] bg-[#fceff3] shadow-[18px_0_45px_rgba(81,38,52,.15)] transition-transform duration-300 [&::-webkit-scrollbar]:hidden ${shown ? 'translate-x-0' : '-translate-x-full'} ${peek && !drawerOpen ? 'shared-sidebar-peek' : ''} lg:translate-x-0`}>
             <div className="flex items-center justify-between px-2">
                 <button type="button" onClick={() => navigate('/home')} className="flex items-center gap-3 text-left">
                     <span style={LOGO_STYLE} className="grid place-items-center rounded-2xl bg-gradient-to-br from-[#dd89a8] to-[#c8678c] text-white shadow-[0_8px_18px_rgba(190,91,130,.28)]"><LayoutDashboard className="size-5" /></span>
                     <span><strong className="block font-serif text-[22px] font-normal italic text-[#815368]">My Journal</strong><small className="mt-1 block text-[9px] font-semibold uppercase tracking-[.2em] text-[#d16f95]">Personal space</small></span>
                 </button>
-                <button type="button" onClick={close} className="grid size-9 place-items-center rounded-full text-[#764b5d] hover:bg-white/55 lg:hidden" aria-label="Close menu"><X className="size-5" /></button>
+                <button type="button" onClick={closeAll} className="grid size-9 place-items-center rounded-full text-[#764b5d] hover:bg-white/55 lg:hidden" aria-label="Close menu"><X className="size-5" /></button>
             </div>
 
             <nav aria-label="Journal sections" style={NAV_STYLE}>
@@ -222,6 +255,8 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
             /* phone: the menu drawer sits above everything. desktop (lg and up): the menu is a fixed column, so every window that opens covers it */
             .shared-sidebar{z-index:${Z_SIDEBAR}}
             @media (min-width:1024px){.shared-sidebar{z-index:200}}
+            /* menu peeking out for the future-message animation: same level as desktop, so the letter window and the flying letter stay above it */
+            .shared-sidebar.shared-sidebar-peek{z-index:200}
             .fm-bounce{animation:fmBounce 1.1s cubic-bezier(.34,1.4,.64,1)}
             .fm-bounce>span:first-child{animation:fmIcon 1.1s cubic-bezier(.34,1.4,.64,1)}
         `}</style>

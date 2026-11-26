@@ -29,6 +29,12 @@ export function FutureLetterWindow({ onSave, onClose }: { onSave: (letter: Futur
     const [phase, setPhase] = useState<Phase>('write');
     const saving = phase !== 'write';
 
+    // lets the menu know this window is open (so it hides, whatever page opened it) and when it is gone
+    useEffect(() => {
+        window.dispatchEvent(new Event('future-letter-opened'));
+        return () => { window.dispatchEvent(new Event('future-letter-closed')); };
+    }, []);
+
     const stageRef = useRef<HTMLDivElement>(null);
     const writingRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLImageElement>(null);
@@ -58,6 +64,20 @@ export function FutureLetterWindow({ onSave, onClose }: { onSave: (letter: Futur
         setCalendarOpen(false);
     };
 
+    // waits (briefly) until the Future Messages button is on screen and has stopped moving, e.g. while the phone menu slides out
+    const readTarget = async () => {
+        let last: DOMRect | null = null;
+        for (let i = 0; i < 16; i++) {
+            const el = document.querySelector('[data-future-btn]') as HTMLElement | null;
+            const r = el?.getBoundingClientRect() ?? null;
+            const visible = !!r && r.right > 0 && r.left < window.innerWidth;
+            if (r && visible && last && Math.abs(r.left - last.left) < 1 && Math.abs(r.top - last.top) < 1) return r;
+            last = r;
+            await wait(50);
+        }
+        return last && last.right > 0 && last.left < window.innerWidth ? last : null;
+    };
+
     async function save() {
         if (!canSave) return;
         const letter: FutureLetter = { id: crypto.randomUUID(), text: text.trim(), openAt, createdAt: new Date().toISOString() };
@@ -65,6 +85,8 @@ export function FutureLetterWindow({ onSave, onClose }: { onSave: (letter: Futur
         const stage = stageRef.current;
         if (reduce || !stage || !stage.animate) { onSave(letter); onClose(); window.dispatchEvent(new Event('future-letter-arrived')); return; }
 
+        // tells the menu (phone) to slide out now, hidden behind this window, so it is ready when the letter flies
+        window.dispatchEvent(new Event('future-letter-saving'));
         const rect = stage.getBoundingClientRect();
         const cx = rect.left + rect.width * CARD.cx / 100;
         const cy = rect.top + rect.height * CARD.cy / 100;
@@ -99,10 +121,9 @@ export function FutureLetterWindow({ onSave, onClose }: { onSave: (letter: Futur
         await wait(620);
 
         // 3. it flies into the Future Messages button
+        const box = await readTarget();
+        const onScreen = !!box;
         setPhase('fly');
-        const target = document.querySelector('[data-future-btn]') as HTMLElement | null;
-        const box = target?.getBoundingClientRect();
-        const onScreen = !!box && box.right > 0 && box.left < window.innerWidth;
         const tx = onScreen && box ? box.left + 34 : 34;
         const ty = onScreen && box ? box.top + box.height / 2 : 34;
         const dx = tx - cx, dy = ty - cy;
