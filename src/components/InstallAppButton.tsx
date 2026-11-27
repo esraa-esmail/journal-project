@@ -111,7 +111,7 @@ export function InstallAppButton() {
         }
     };
 
-    if (isInstalled || !installPrompt) {
+    if (isInstalled) {
         return null;
     }
 
@@ -122,27 +122,26 @@ export function InstallAppButton() {
             disabled={isInstalling}
             aria-label="Install My Journal application"
             className="
-        fixed bottom-4 right-3 z-[9999]
-        flex min-h-11 items-center gap-2
-        rounded-full border border-white/70
-        bg-[#fff8fb]/95 px-4 py-2.5
-        text-sm font-bold text-[#8f3f5b]
-        shadow-[0_8px_28px_rgba(115,45,71,0.28)]
-        backdrop-blur-md
-        transition duration-200
-        hover:-translate-y-0.5
-        hover:bg-white
-        hover:shadow-[0_12px_34px_rgba(115,45,71,0.36)]
-        focus-visible:outline-none
-        focus-visible:ring-4
-        focus-visible:ring-[#d66b93]/35
-        disabled:cursor-wait
-        disabled:opacity-70
-        sm:bottom-6
-        sm:right-6
-        sm:px-5
-        sm:text-base
-      "
+  fixed right-3 top-4 z-[9999]
+  flex min-h-11 items-center gap-2
+  rounded-full
+  bg-[#9B3F63] px-4 py-2.5
+  text-sm font-bold text-white
+  shadow-[0_8px_24px_rgba(123,48,79,0.30)]
+  transition duration-200
+  hover:-translate-y-0.5
+  hover:bg-[#7D304F]
+  hover:shadow-[0_12px_30px_rgba(123,48,79,0.38)]
+  focus-visible:outline-none
+  focus-visible:ring-4
+  focus-visible:ring-[#9B3F63]/30
+  disabled:cursor-wait
+  disabled:opacity-60
+  sm:right-6
+  sm:top-6
+  sm:px-5
+  sm:text-base
+"
         >
             <span
                 aria-hidden="true"
