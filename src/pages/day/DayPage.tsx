@@ -15,7 +15,7 @@ import modalBackground from './week-modal-bg.jpg';
 import brainQuestion from './brain-question.png';
 import brainWriteBg from './brain-write-bg.png';
 import brainArrow from './brain-arrow.png';
-import selfCareIcon from './self-care-icon.png';
+import selfCareIcon from './self-care-cat.png'; // the new Glow & care picture
 import dayJournalGirl from './day-journal-girl.png';
 import ginghamTile from './gingham-tile.png'; // your gingham picture, cut to a seamless tile of 6 x 3 checks
 
@@ -52,7 +52,7 @@ const zoomFor = (width: number) => Math.min(1.3, Math.max(1, 0.8 + width / 2000)
 // Shows day-brain.png / .jpg / .jpeg / .webp from this folder when it exists.
 const BRAIN_PICTURES = import.meta.glob('./day-brain.{png,jpg,jpeg,webp}', { eager: true, import: 'default' }) as Record<string, string>;
 const brainPicture: string | undefined = Object.values(BRAIN_PICTURES)[0];
-const PAPER = "relative rounded-[22px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] sm:p-5";
+const PAPER = "relative rounded-[34px_28px_36px_28px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] sm:p-5";
 const CARD_BG = { backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' } as const;
 const LABEL = "inline-block text-[10px] font-bold uppercase tracking-[.18em] text-[#7d3f55]";
 const HAND = "wk-h";
@@ -303,9 +303,24 @@ export function DayPage() {
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', update); window.removeEventListener('orientationchange', update) };
   }, []);
   // the title size comes from the .month-title-text CSS (same as the month page), so no auto-fit is needed
+  // phones/tablets: the first screen is exactly the to-do list + quote bubble + moods; the cards below start under the fold
+  useEffect(() => {
+    const sc = scrollRef.current, root = blobRoot.current; if (!sc || !root) return;
+    const fit = () => {
+      if (window.innerWidth >= 1024) { root.style.minHeight = ''; sc.style.removeProperty('--day-vh'); return; }
+      const z = zoom || 1;
+      const top = root.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+      sc.style.setProperty('--day-vh', `${sc.clientHeight / z}px`);
+      root.style.minHeight = `${Math.max(360, (sc.clientHeight - top - 14) / z)}px`;
+    };
+    fit();
+    const o = new ResizeObserver(fit); o.observe(sc);
+    window.addEventListener('resize', fit);
+    return () => { o.disconnect(); window.removeEventListener('resize', fit); };
+  }, [loading, zoom, day]);
   const dateLabel = <>{date.toLocaleDateString('en', { weekday: 'short' })}, {date.toLocaleDateString('en', { month: 'short' })} {date.getDate()}</>;
-  const brainCard = <div className="day-brain min-w-0">{isDesktop && brainPicture && <figure className="day-brain-figure"><img src={brainPicture} alt="" draggable={false} className="day-brain-pic" /><figcaption className={`${HAND} day-brain-caption`}>Overthinking??</figcaption></figure>}<BrainDumpCard open={brainOpen} setOpen={setBrainOpen} text={brainText} setText={setBrainText} notes={notes} onFinish={addBrain} onChanged={load} day={day} paperClass={PAPER} labelClass={LABEL} handClass={HAND} modalBg={modalBackground} questionImg={brainQuestion} writeBg={brainWriteBg} arrowImg={brainArrow} cardStyle={{ backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }} /></div>;
-  const careCard = <section className={`day-care ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-between gap-3"><h2 className={`${HAND} mt-1 text-left text-2xl`}>Glow &amp; care</h2><img src={selfCareIcon} alt="" aria-hidden="true" draggable={false} className="h-16 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-20" /></div><div className="day-care-list mt-3 space-y-2 text-left">{care.map(c => <div key={c.id} ref={el => { if (el) careRows.current.set(c.id, el); else careRows.current.delete(c.id) }} style={flying?.id === c.id ? { opacity: 0 } : undefined} className={`flex min-h-14 items-center gap-2 rounded-xl border-b border-dashed px-3 ${landed === c.id ? 'care-land' : ''} ${c.is_pinned ? 'border-[#b95560] bg-[#fff0e6]' : 'border-[#d9a6a7] bg-[#fffaf5]'}`}><button onClick={() => void toggleCare(c)} className="grid size-10 place-items-center"><Heart className={`size-6 ${c.done ? 'fill-red-500 text-red-500' : 'text-[#bd6972]'}`} /></button><span className={`flex-1 ${c.done ? 'line-through opacity-55' : ''}`}>{c.title}</span><button onClick={() => void pinCare(c)} className="flex min-h-10 items-center gap-1 rounded-full px-2 text-[10px] font-bold text-[#7d3f55]" title={c.is_pinned ? 'Unpin from future days' : 'Repeat on future days'}><Pin className={`size-4 ${c.is_pinned ? 'fill-[#c96f91] text-[#c96f91]' : ''}`} /><span className="hidden sm:inline">{c.is_pinned ? 'Daily' : 'Pin'}</span></button></div>)}</div><div className="mt-3 flex gap-2"><input ref={careInput} value={careText} onChange={e => setCareText(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addCare()} placeholder="Add gentle care" className="h-10 min-w-0 flex-1 rounded-full border border-[#e3c4cc] bg-white/80 px-4 text-sm outline-none focus:outline-2 focus:outline-[#b9818d]/55" /><button onClick={() => void addCare()} aria-label="Add" className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]"><Plus className="size-4" /></button></div></section>;
+  const brainCard = <div className="day-brain min-w-0">{brainPicture && <figure className="day-brain-figure"><img src={brainPicture} alt="" draggable={false} className="day-brain-pic" /><figcaption className={`${HAND} day-brain-caption`}>Overthinking??</figcaption></figure>}<BrainDumpCard open={brainOpen} setOpen={setBrainOpen} text={brainText} setText={setBrainText} notes={notes} onFinish={addBrain} onChanged={load} day={day} paperClass={PAPER} labelClass={LABEL} handClass={HAND} modalBg={modalBackground} questionImg={brainQuestion} writeBg={brainWriteBg} arrowImg={brainArrow} cardStyle={{ backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }} /></div>;
+  const careCard = <section className={`day-care ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-between gap-2"><h2 className={`${HAND} text-left text-2xl`}>Glow &amp; care</h2><img src={selfCareIcon} alt="" aria-hidden="true" draggable={false} className="h-16 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-20" /></div><div className="day-care-list mt-2 space-y-1.5 text-left">{care.map(c => <div key={c.id} ref={el => { if (el) careRows.current.set(c.id, el); else careRows.current.delete(c.id) }} style={flying?.id === c.id ? { opacity: 0 } : undefined} className={`flex min-h-11 items-center gap-2 rounded-2xl border border-white/90 px-2 backdrop-blur-sm ${landed === c.id ? 'care-land' : ''} ${c.is_pinned ? 'bg-[#ffd9e6]/80' : 'bg-white/60'}`}><button onClick={() => void toggleCare(c)} className="grid size-9 place-items-center"><Heart className={`size-6 ${c.done ? 'fill-red-500 text-red-500' : 'text-[#bd6972]'}`} /></button><span className={`flex-1 ${c.done ? 'line-through opacity-55' : ''}`}>{c.title}</span><button onClick={() => void pinCare(c)} className="flex min-h-10 items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-[#b9929f]" title={c.is_pinned ? 'Unpin from future days' : 'Repeat on future days'}><Pin className={`size-4 ${c.is_pinned ? 'fill-[#e4b5c5] text-[#d39aae]' : 'text-[#c9a4b0]'}`} /><span className="hidden sm:inline">{c.is_pinned ? 'Daily' : 'Pin'}</span></button></div>)}</div><div className="mt-2 flex gap-2"><div className="relative min-w-0 flex-1"><Heart className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-[#7d5662]" /><input ref={careInput} value={careText} onChange={e => setCareText(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addCare()} placeholder="Add gentle care" className="h-12 w-full rounded-full border border-[#e8b4c3] bg-white/70 pl-11 pr-4 text-base text-[#5b3a46] shadow-none outline-none transition placeholder:text-[#9d8d93] focus:border-[#d9779b] focus:bg-white/90" /></div><button onClick={() => void addCare()} aria-label="Add" className="grid size-12 shrink-0 place-items-center rounded-full border border-[#e8b4c3] bg-white/70 text-[#7d5662] transition hover:bg-white"><Plus className="size-4" /></button></div></section>;
   return <main className="month-shell relative grid h-dvh w-full max-w-full max-h-dvh min-h-0 grid-rows-[minmax(0,1fr)] gap-[6px] overflow-hidden px-4 py-2 text-[#38212a] sm:px-6 lg:pb-[80px]" style={{ ['--wk-heading-font' as string]: DAY_HEADING_FONT, ...(sidebarInset ? { paddingLeft: sidebarInset + 32 } : {}), fontFamily: "'Roboto', system-ui, sans-serif", backgroundColor: '#f8e8eb', backgroundImage: `linear-gradient(rgba(150,72,100,.09), rgba(150,72,100,.09)), url(${paperBackground})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundAttachment: 'fixed' }}>
     <style>{`
       @import url('${DAY_TITLE_FONT_URL}');
@@ -374,21 +389,22 @@ export function DayPage() {
         .month-shell .day-brain>section>svg{width:22px;height:22px}
         .month-shell .day-brain h2{font-size:1.5rem;margin:0}
         .month-shell .day-brain p{font-size:13px;line-height:1.45}
-        .month-shell .day-brain section>div{margin-top:10px;gap:8px}
-        .month-shell .day-brain button{height:36px;padding:0 14px;font-size:13px}
+        .month-shell .day-brain section>div{margin-top:12px;gap:8px}
+        .month-shell .day-brain button{height:30px;padding:0 12px;font-size:12px;white-space:nowrap}
         .month-shell .day-lower{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:40px;align-items:stretch}
         .month-shell .day-care,.month-shell .day-close{padding:14px}
-        .month-shell .day-care h2,.month-shell .day-close h2{font-size:1.35rem}
-        .month-shell .day-care img{height:56px}
-        .month-shell .day-care .min-h-14{min-height:42px}
+        .month-shell .day-close h2{font-size:1.35rem}.month-shell .day-care h2{font-size:1.35rem;margin:0}
+        .month-shell .day-care img{height:64px}
+        .month-shell .day-money{zoom:.7}
+        .month-shell .day-care .min-h-11{min-height:38px}
         .month-shell .day-close{grid-column:1/-1}
         .month-shell .day-close img[aria-hidden="true"]{height:88px}
         .month-shell .day-fields{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:8px}
         .month-shell .day-fields span.font-bold{font-size:15px}
         /* Brain dump sits open under the moods (no card): big floating picture, with the text beside it */
-        .month-shell .day-brain{display:flex;flex-direction:row-reverse;align-items:center;justify-content:center;gap:10px;padding:14px;border-radius:22px;border:1px solid rgba(255,255,255,.7);background:url("${todoBackground}") center/cover;box-shadow:0 10px 26px rgba(91,39,52,.10)}
+        .month-shell .day-brain{display:flex;flex-direction:row-reverse;align-items:center;justify-content:center;gap:8px;padding:18px 16px;border-radius:34px 28px 36px 28px;border:1px solid rgba(255,255,255,.7);background:url("${todoBackground}") center/cover;box-shadow:0 10px 26px rgba(91,39,52,.10)}
         .month-shell .day-brain-figure{flex:0 0 40%;min-width:0;margin:0;display:flex;flex-direction:column;align-items:center}
-        .month-shell .day-brain-caption{font-size:1.5rem;margin-top:4px;text-align:center}
+        .month-shell .day-brain-caption{font-size:1.1rem;margin-top:2px;text-align:center}
         .month-shell .day-brain:has(.day-brain-figure) h2{display:none}
         .month-shell .day-brain-pic{width:100%;height:auto;max-height:min(170px,calc(100dvh - 400px));object-fit:contain;filter:drop-shadow(0 10px 12px rgba(150,60,95,.25));animation:dayBrainFloat 2.8s ease-in-out infinite}
         .month-shell .day-brain>section{flex:1;min-width:0;background:none!important;border:0;box-shadow:none;padding:0}
@@ -404,18 +420,74 @@ export function DayPage() {
       .month-shell .day-task button{border-color:#b23a5c!important}
       /* Cream & Rose shape: the list text sits inside the pink shape, the quote card is the cream bubble (placed by MergedBackdrop) */
       .month-shell .day-todo{padding-left:10.5%;padding-right:9.5%}
-      .month-shell .sq-wrap{width:var(--sq-w,100%);left:var(--sq-l,0);top:var(--sq-t,0);margin:0}
-      .month-shell .sq-paper{width:100%;margin:0;aspect-ratio:316/436;padding:13% 9%;border-radius:50%;background:none;box-shadow:none}
+      .month-shell .sq-wrap{width:var(--sq-w,100%);height:var(--sq-h,auto);aspect-ratio:auto;left:var(--sq-l,0);top:var(--sq-t,0);margin:0}
+      .month-shell .sq-paper{width:100%;height:100%;margin:0;aspect-ratio:auto;padding:6% 10%;border-radius:50%;background:none;box-shadow:none}
       .month-shell .sq-gloss{display:none}
-      .month-shell .sq-text{font-size:clamp(.6rem,10cqw,1.6rem);line-height:1.2}
-      .month-shell .sq-label{font-size:clamp(10px,11.5cqw,22px);top:57%}
+      .month-shell .sq-card{height:100%}.month-shell .sq-text{font-size:clamp(.75rem,12cqw,2rem);line-height:1.25}
+      .month-shell .sq-label{font-size:clamp(10px,11.5cqw,22px);top:54%}
+      .month-shell .sq-finger,.month-shell .sq-ripple{top:38%}
       /* the pink shape hugs the list (like the design) instead of stretching to the bottom of the screen */
       .month-shell .day-todo{height:auto!important;min-height:0!important;max-height:calc(100dvh - 196px);padding-top:7%;padding-bottom:10.6%}
       .month-shell .day-task-list{-webkit-mask-image:none!important;mask-image:none!important;margin-top:4%;padding-bottom:0}
       .month-shell .day-task{margin-bottom:0}
       /* bubble: no shine band, the hand moves again */
       .month-shell .sq-shine{display:none}
-      ${THEME === 'gingham' ? `.month-shell .day-task{background:#fffdfc!important;box-shadow:0 4px 10px rgba(171,74,110,.16)!important}.month-shell .day-task-list>.day-task{height:calc(var(--sq-w,150px)*.34);min-height:0;flex-shrink:0;margin:0 0 calc(var(--sq-w,150px)*.05)!important;padding-top:0;padding-bottom:0}.month-shell .day-task-text{font-size:clamp(13px,calc(var(--sq-w,150px)*.11),20px)}` : ''}
+      ${THEME === 'gingham' ? `.month-shell .day-task{background:#fffdfc!important;box-shadow:0 4px 10px rgba(171,74,110,.16)!important}.month-shell .day-task-list>.day-task{height:calc(var(--sq-u,150px)*.255);min-height:0;flex-shrink:0;margin:0 0 calc(var(--sq-u,150px)*.028)!important;padding-top:0;padding-bottom:0}.month-shell .day-task-text{font-size:clamp(13px,calc(var(--sq-u,150px)*.11),20px)}` : ''}
+      @keyframes dayBrainFloat{0%,100%{transform:translateY(5px)}50%{transform:translateY(-6px)}}
+      @media (max-width:1023px){
+        /* first screen: the list is as tall as the moods column (it ends where the last emoji ends) and sits in the middle */
+        .month-shell [class*="grid-cols-[66%"]{align-content:center}
+        .month-shell .day-todo{align-self:stretch;max-height:calc((var(--day-vh,100dvh) - 38px)*.92)}
+        .month-shell .day-mood-col{margin-top:calc(var(--sq-h,100px)*.986 + 6px)!important}
+        /* Overthinking?? picture, same as on desktop but smaller */
+        .month-shell .day-brain{display:flex;flex-direction:row-reverse;align-items:center;justify-content:center;gap:8px;padding:14px 14px;border-radius:34px 28px 36px 28px;border:1px solid rgba(255,255,255,.7);background:url("${todoBackground}") center/cover;box-shadow:0 8px 20px rgba(91,39,52,.10)}
+        .month-shell .day-brain-figure{flex:0 0 33%;min-width:0;margin:0;display:flex;flex-direction:column;align-items:center}
+        .month-shell .day-brain-caption{font-size:.8rem;margin-top:0;text-align:center;white-space:nowrap}
+        .month-shell .day-brain:has(.day-brain-figure) h2{display:none}
+        .month-shell .day-brain-pic{width:100%;height:auto;max-height:112px;object-fit:contain;filter:drop-shadow(0 6px 8px rgba(150,60,95,.25));animation:dayBrainFloat 2.8s ease-in-out infinite}
+        .month-shell .day-brain>section{flex:1;min-width:0;background:none!important;border:0;box-shadow:none;padding:0}
+        .month-shell .day-brain>section>svg{display:none}
+        .month-shell .day-brain p{font-size:11px;line-height:1.5;margin:0 0 2px;text-align:center}
+        .month-shell .day-brain section>div{margin-top:8px;gap:6px;display:flex;flex-direction:column;align-items:stretch}
+        .month-shell .day-brain button{height:26px;min-height:0;padding:0 8px;font-size:10.5px;line-height:1;width:100%;white-space:nowrap;border-radius:999px}
+        /* calmer first screen: a smaller "How is today?" and taller, airier task rows (so fewer rows show) */
+        .month-shell .day-mood-title{font-size:.85rem!important}
+        .month-shell .day-task-list>.day-task{height:32px;margin:0 0 5px!important}
+      }
+      /* the list shows exactly 7 whole tasks; scrolling stops on a full task, so none is ever cut */
+      .month-shell .day-todo{--row:max(34px,min(calc(var(--sq-u,150px)*.255),calc((100dvh - 360px)/7)));--gap:7px;align-self:start!important;height:auto!important;max-height:none!important}
+      .month-shell .day-task-list{flex:0 0 auto!important;height:calc((var(--row) + var(--gap))*7);padding-top:0!important;padding-bottom:0!important;scroll-snap-type:y mandatory}
+      .month-shell .day-task-list:has(>.cursor-grabbing){scroll-snap-type:none}
+      .month-shell .day-task-list>.day-task{height:var(--row)!important;min-height:0!important;margin:0 0 var(--gap)!important;scroll-snap-align:start}
+      @media (max-width:1023px){
+        /* phones: the 7 rows share the screen height, so the shape fills the card with no big empty space */
+        .month-shell .day-todo{--gap:9px;--row:clamp(30px,calc((var(--day-vh,100dvh) - 112px)/7 - 9px),52px)}
+        .month-shell .day-task-list>.day-task .day-task-text{font-size:15px}
+        .month-shell .day-mood-list{justify-content:space-between}
+        .month-shell .day-mood-title{font-size:1rem!important}
+      }
+      /* bigger "Your to-do list" */
+      .month-shell .day-todo-title{font-size:clamp(1.45rem,calc(var(--sq-u,150px)*.2),2.5rem)!important;line-height:1.2;white-space:nowrap;margin-left:-12px;margin-right:-12px}
+      /* desktop: the list and its bubble sit a bit further from the left edge */
+      @media (min-width:1024px){.month-shell .day-todo,.month-shell .day-quote{position:relative;left:clamp(18px,2.4vw,36px)}}
+      /* desktop: two narrower matching cards, side by side in the middle */
+      @media (min-width:1024px){
+        .month-shell .day-care{justify-self:end;width:100%;max-width:330px}
+        .month-shell .day-money{zoom:1;justify-self:start;width:100%;max-width:330px}
+        .month-shell .day-money>*{height:100%}
+      }
+      /* phones/tablets: shorter mood boxes, close together, ending a bit above the end of the list */
+      @media (max-width:1023px){
+        .month-shell .day-mood-col{padding-bottom:40px}
+        .month-shell .day-mood-list{justify-content:flex-start;gap:5px}
+        .month-shell .day-mood{max-height:50px}
+      }
+      /* phones: the title sits lower, away from the curved edges; 6 tasks show instead of 7 */
+      @media (max-width:639px){
+        .month-shell .day-todo{padding-top:17%!important}
+        .month-shell .day-todo-title{margin-left:0;margin-right:0}
+        .month-shell .day-task-list{height:calc((var(--row) + var(--gap))*6)}
+      }
     `}</style>
     <section className="relative mx-auto flex min-h-0 w-full max-w-[620px] flex-col gap-[6px] overflow-visible pb-[72px] lg:max-w-[1020px] lg:pb-0">
       <header className="vision-header relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center sm:px-7 sm:py-4 lg:min-h-[62px] lg:px-4 lg:py-1">
@@ -436,8 +508,8 @@ export function DayPage() {
             {loading ? <div className="grid min-h-[40vh] place-items-center"><Loader2 className="size-8 animate-spin text-[#c96f91]" /></div> : <>
               <div ref={blobRoot} className="relative isolate mx-auto grid w-full max-w-[clamp(550px,90dvh,820px)] items-start grid-cols-[66%_minmax(0,1fr)] gap-x-[3%] gap-y-0"><section ref={quoteCard} className="day-quote wk-rise min-w-0 text-center col-start-2 row-start-1"><ScratchQuote quote={quote} day={day} theme={THEME} texture={ginghamTile} /></section><div className="contents"><section ref={todoCard} className={`day-todo relative min-w-0 order-1 col-start-1 row-start-1 min-h-[210px] px-3 pb-9 pt-5 flex min-h-[400px] flex-col max-sm:min-h-[440px] ${today !== day ? 'h-[calc(100dvh-250px)] sm:h-[calc(100dvh-234px)]' : 'h-[calc(100dvh-196px)] sm:h-[calc(100dvh-180px)]'}`}><h2 className={`${HAND} day-todo-title text-[clamp(1.4rem,7.4vw,1.8rem)] max-sm:text-[clamp(1.4rem,7.4vw,2.1rem)] !block text-center`}>Your to-do list</h2><div ref={listRef} className="day-task-list space-y-3 -mx-2 mt-1 overflow-y-auto overflow-x-hidden p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-34px),transparent)] min-h-0 flex-1">{tasks.length === 0 && <p className="rounded-xl border-2 border-dashed border-[#e3c4cc] p-6 text-center text-sm italic">Nothing waiting for you today ♡</p>}{tasks.map(t => <div key={t.id} ref={el => { if (el) rowRefs.current.set(t.id, el); else rowRefs.current.delete(t.id) }} onPointerDown={e => rowDown(e, t.id)} onPointerMove={rowMove} onPointerUp={rowEnd} onPointerCancel={rowEnd} className={`day-task flex w-full select-none items-center bg-[radial-gradient(circle_at_30%_22%,#fff_0%,#ffeaf2_55%,#ffd3e3_100%)] py-2 text-left transition min-h-[60px] gap-2 rounded-[28px] px-3 ${dragId === t.id ? 'relative z-10 cursor-grabbing shadow-[0_14px_28px_rgba(60,25,40,.30)]' : 'cursor-grab shadow-[5px_5px_12px_rgba(150,90,110,.28),-4px_-4px_10px_rgba(255,255,255,.95)]'}`} style={{ WebkitTouchCallout: 'none' }}><button onClick={() => void toggleTask(t)} aria-label={t.done ? 'Mark as not done' : 'Mark as done'} className={`grid shrink-0 place-items-center border-2 border-[#a43f72] text-[12px] font-bold leading-none text-white transition rounded-full size-6 ${t.done ? 'day-pop !border-[#b23a5c] bg-[#b23a5c]' : 'bg-transparent hover:bg-[#a43f72]/10'}`}>{t.done ? '✓' : ''}</button><span className={`day-task-text min-w-0 flex-1 break-words text-[17px] font-bold leading-snug transition text-[#a43f72] ${t.done ? 'line-through opacity-45' : ''}`}>{t.title}</span><span aria-hidden="true" className="shrink-0 select-none text-lg leading-none text-[#6a2a40]/70">⋯</span></div>)}</div></section><div className="day-mood-col order-2 min-w-0 col-start-2 row-start-1 mt-[176%]"><section className="day-mood-card relative"><div className="flex flex-col items-center gap-2 text-center"><div><h2 className={`${HAND} day-mood-title mt-1 text-[clamp(1.05rem,5vw,1.4rem)]`}>How is today?</h2></div><div className="hidden">{[1, 2, 3, 4, 5].map(n => <button key={n} onClick={() => void saveEntry({ energy: n })} aria-label={`Energy ${n}`} className={`day-energy grid size-8 place-items-center rounded-full border ${entry.energy === n ? 'border-[#c96f91] bg-[#f6c5c7]' : 'border-[#e3b8b7] bg-[#fff5ed]'}`}><span className={`day-bolt ${entry.energy && n <= entry.energy ? 'on' : ''} ${entry.energy === n ? 'pop' : ''}`} style={{ animationDelay: `${-n * 0.35}s` }}>⚡</span></button>)}</div></div><div className="day-mood-list mt-2 grid grid-cols-1 justify-items-center gap-2">{MOODS.map((m, i) => <button key={m.name} onClick={() => void saveEntry({ moods: entry.moods.includes(m.name) ? [] : [m.name] })} className={`day-mood border px-1 text-center flex h-[clamp(48px,7dvh,64px)] w-[78px] flex-col items-center justify-center rounded-[20px] py-0 ${entry.moods.includes(m.name) ? 'border-[#c96f91] bg-[#f6c5c7] shadow-sm' : 'border-[#e3b8b7] bg-[#fffaf5]'}`}><span className={`day-emoji mx-auto block w-fit text-[26px] leading-7 ${entry.moods.includes(m.name) ? 'on' : ''}`} style={{ animationDelay: `${-i * 0.5}s` }}>{m.icon}</span><span className="mt-0.5 block truncate text-[10px] font-bold">{m.name}</span></button>)}</div></section>{isDesktop && brainCard}</div></div><MergedBackdrop root={blobRoot} quote={quoteCard} todo={todoCard} /></div>
               <div className="day-lower mx-auto mt-5 grid w-full max-w-[clamp(550px,90dvh,820px)] grid-cols-1 gap-5">{!isDesktop && brainCard}{careCard}
-                <div className="min-w-0"><MoneyTrackerCard date={day} cardBackground={todoBackground} /></div>
-                <section className={`day-close ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-center gap-3"><h2 className={`${HAND} mt-1 min-w-0 text-2xl`}>Before you close the day</h2><img src={dayJournalGirl} alt="" aria-hidden="true" draggable={false} className="h-32 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-36" /></div><div className="day-fields mt-4 grid gap-3 text-left sm:grid-cols-2">{([['win_text', "I'm proud that I… 🎀"], ['heavy_text', 'Honestly, I feel… 🥺'], ['gratitude_text', "I'm thankful for… 🌷"]] as const).map(([k, label]) => <label key={k} className="block"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">{label}</span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">Sweetest moment 🍓</span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
+                <div className="day-money min-w-0"><MoneyTrackerCard date={day} cardBackground={todoBackground} /></div>
+                <section className={`day-close ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-center gap-3"><h2 className={`${HAND} mt-1 min-w-0 text-2xl`}>Before you close the day</h2><img src={dayJournalGirl} alt="" aria-hidden="true" draggable={false} className="h-32 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-36" /></div><div className="day-fields mt-4 grid gap-3 text-left sm:grid-cols-2">{([['win_text', "I'm proud that I… 🎀"], ['heavy_text', 'Honestly, I feel… 🥺'], ['gratitude_text', "I'm thankful for… 💗"]] as const).map(([k, label]) => <label key={k} className="block"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">{label}</span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">Sweetest moment 🍒</span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
           </ZoomBox></div>
         </section>
       </div>
@@ -463,7 +535,9 @@ function boxIn(el: HTMLElement, root: HTMLElement): Box {
 // which look to use: 'cream' = 01 Cream & Rose, 'gingham' = 04 Gingham & White
 const THEME: 'cream' | 'gingham' = 'gingham';
 const DESIGN = { x: 36, y: 56, w: 890, h: 741 };
-const BUBBLE = { x: 912, y: 30, w: 316, h: 436, cx: 1070, cy: 248, rx: 158, ry: 218 };
+const BUBBLE = { x: 892, y: 50, w: 530, h: 424, cx: 1157, cy: 262, rx: 265, ry: 212, rot: 0, top: 208, bottom: 145 }; // phones: a wide oval
+// desktop: an upright oval (taller than wide). x/y/w/h = the quote text box, exactly over the oval
+const DESK_BUBBLE = { x: 895, y: 32, w: 364, h: 500, cx: 1077, cy: 282, rx: 182, ry: 250, rot: 0, top: 208, bottom: 150 };
 function MergedBackdrop({ root, quote, todo }: { root: RefObject<HTMLDivElement | null>; quote: RefObject<HTMLElement | null>; todo: RefObject<HTMLElement | null> }) {
   const [m, setM] = useState<{ w: number; h: number; q: Box; t: Box } | null>(null);
   // useEffect on purpose: `root` is this component's parent, and its ref is still empty during a child's layout effect
@@ -476,20 +550,22 @@ function MergedBackdrop({ root, quote, todo }: { root: RefObject<HTMLDivElement 
   }, [root, quote, todo]);
   const t = m?.t, q = m?.q;
   const sx = t ? t.w / DESIGN.w : 1;
+  const desk = window.innerWidth >= 1024, bubble = desk ? DESK_BUBBLE : BUBBLE;
   // the quote card is placed exactly where the bubble sits in the design (CSS variables used by .sq-wrap)
   useEffect(() => {
     const r = root.current; if (!r || !t || !q) return;
-    r.style.setProperty('--sq-w', `${BUBBLE.w * sx}px`);
-    r.style.setProperty('--sq-l', `${t.x + (BUBBLE.x - DESIGN.x) * sx - q.x}px`);
-    r.style.setProperty('--sq-t', `${t.y + (BUBBLE.y - DESIGN.y) * sx - q.y}px`);
-  }, [root, t, q, sx]);
+    r.style.setProperty('--sq-w', `${bubble.w * sx}px`); r.style.setProperty('--sq-h', `${bubble.h * sx}px`); r.style.setProperty('--sq-u', `${360 * sx}px`);
+    r.style.setProperty('--sq-l', `${t.x + (bubble.x - DESIGN.x) * sx - q.x}px`);
+    r.style.setProperty('--sq-t', `${t.y + (bubble.y - DESIGN.y) * sx - q.y}px`);
+  }, [root, t, q, sx, bubble]);
   if (!m || !t || m.w <= 0 || m.h <= 0) return null;
   const ky = Math.min(sx, t.h / DESIGN.h); // vertical scale of the list
   const extra = Math.max(0, t.h - DESIGN.h * ky); // straight stretch added when the card is taller than the design
   const X = (x: number) => t.x + (x - DESIGN.x) * sx;
   const P = (x: number, y: number, low = false) => `${X(x)},${t.y + (y - DESIGN.y) * ky + (low ? extra : 0)}`; // point on the list
-  const cx = X(BUBBLE.cx), cy = t.y + (BUBBLE.cy - DESIGN.y) * sx, rx = BUBBLE.rx * sx, ry = BUBBLE.ry * sx;
-  const onBubble = (deg: number) => `${cx + rx * Math.cos((deg * Math.PI) / 180)},${cy + ry * Math.sin((deg * Math.PI) / 180)}`;
+  const cx = X(bubble.cx), cy = t.y + (bubble.cy - DESIGN.y) * sx, rx = bubble.rx * sx, ry = bubble.ry * sx;
+  const cos = Math.cos((bubble.rot * Math.PI) / 180), sin = Math.sin((bubble.rot * Math.PI) / 180);
+  const onBubble = (deg: number) => { const u = rx * Math.cos((deg * Math.PI) / 180), v = ry * Math.sin((deg * Math.PI) / 180); return `${cx + u * cos - v * sin},${cy + u * sin + v * cos}` };
   const outline = [
     `M ${P(36, 430)}`,
     `C ${P(36, 300)} ${P(70, 180)} ${P(170, 110)}`,
@@ -497,9 +573,9 @@ function MergedBackdrop({ root, quote, todo }: { root: RefObject<HTMLDivElement 
     `C ${P(520, 56)} ${P(580, 70)} ${P(650, 66)}`,
     `C ${P(740, 62)} ${P(800, 100)} ${P(840, 150)}`,
     `C ${P(855, 172)} ${P(872, 184)} ${P(892, 176)}`, // soft dip into the neck (top)
-    `C ${P(912, 168)} ${P(925, 150)} ${onBubble(209.7)}`,
-    `A ${rx},${ry} 0 1 1 ${onBubble(142.7)}`, // around the bubble
-    `C ${P(932, 388)} ${P(922, 398)} ${P(924, 414)}`, // soft dip into the neck (bottom)
+    `C ${P(904, 176)} ${P(915, 174)} ${onBubble(bubble.top)}`,
+    `A ${rx},${ry} 0 1 1 ${onBubble(bubble.bottom)}`, // around the bubble
+    `C ${P(930, 392)} ${P(924, 402)} ${P(924, 420)}`, // soft dip into the neck (bottom)
     `L ${P(925, 500)}`,
     `L ${P(925, 500, true)}`,
     `L ${P(926, 560, true)}`,
@@ -518,7 +594,7 @@ function MergedBackdrop({ root, quote, todo }: { root: RefObject<HTMLDivElement 
       {gingham && [['day-gingham-l', t.x, t.y], ['day-gingham-b', cx - rx, cy - ry]].map(([id, x, y]) => <pattern key={id as string} id={id as string} patternUnits="userSpaceOnUse" x={x as number} y={y as number} width={gpx * 6} height={gpy * 3}><image href={ginghamTile} width={gpx * 6} height={gpy * 3} preserveAspectRatio="none" /></pattern>)}
     </defs>
     <path d={outline} fill={gingham ? 'url(#day-gingham-l)' : 'url(#day-blob-fill)'} stroke={gingham ? 'rgba(226,150,165,.4)' : 'none'} strokeWidth="1.5" />
-    <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={gingham ? 'url(#day-gingham-b)' : 'url(#day-bubble-fill)'} stroke={gingham ? 'rgba(226,150,165,.4)' : 'none'} strokeWidth="1.5" />
+    <ellipse cx={cx} cy={cy} rx={rx} ry={ry} transform={`rotate(${bubble.rot} ${cx} ${cy})`} fill={gingham ? 'url(#day-gingham-b)' : 'url(#day-bubble-fill)'} stroke={gingham ? 'rgba(226,150,165,.4)' : 'none'} strokeWidth="1.5" />
   </svg>;
 }
 function Sheet({ close, title, children }: { close: () => void; title: string; children: ReactNode }) {

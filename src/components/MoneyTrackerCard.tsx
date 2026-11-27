@@ -35,6 +35,14 @@ export function MoneyTrackerCard({ date, cardBackground }: { date: string; cardB
     const [landed, setLanded] = useState<string | null>(null);
     const [coin, setCoin] = useState<{ key: number; amount: number } | null>(null);
     const [bump, setBump] = useState(false);
+    // desktop gets a much bigger jar on the page; phones keep the same size
+    const [isWide, setIsWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+    useEffect(() => {
+        const query = window.matchMedia('(min-width: 1024px)');
+        const update = () => setIsWide(query.matches);
+        query.addEventListener('change', update);
+        return () => query.removeEventListener('change', update);
+    }, []);
 
     const load = useCallback(async () => {
         setLoading(true); setError('');
@@ -114,10 +122,10 @@ export function MoneyTrackerCard({ date, cardBackground }: { date: string; cardB
     }
 
     const compact = (
-        <section className="relative cursor-pointer overflow-hidden rounded-[22px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_rgba(91,39,52,.18)] sm:p-5" style={cardBackground ? { backgroundImage: `url(${cardBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
+        <section className="relative cursor-pointer overflow-hidden rounded-[22px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] lg:flex lg:flex-col lg:justify-center transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_rgba(91,39,52,.18)] sm:p-5" style={cardBackground ? { backgroundImage: `url(${cardBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
             <button type="button" onClick={() => setIsCompact(false)} className="block w-full" aria-label="Open daily money tracker">
                 <span className="mtc-caption mb-1 block px-2 text-center" aria-hidden="true">{CAPTION.split(' ').map((word, index) => <span key={index} className="mtc-wave-word" style={{ animationDelay: `${-index * 0.45}s` }}>{word}</span>)}</span>
-                <MoneyJar3D remaining={remaining} available={available} currency={currency} loading={loading} size={150} />
+                <MoneyJar3D remaining={remaining} available={available} currency={currency} loading={loading} size={isWide ? 280 : 150} />
                 <span className="mtc-hint" aria-hidden="true"><Plus className="size-5" /></span>
             </button>
             <style>{`
