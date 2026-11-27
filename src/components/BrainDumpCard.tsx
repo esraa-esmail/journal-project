@@ -554,7 +554,7 @@ function BrainDumpCard({ open, setOpen, text, setText, notes, onFinish, onChange
     return <>
         <section className={`${paperClass} flex flex-col items-center text-center lg:col-span-5`} style={cardStyle}>
             <Brain className="size-7 text-[#c96f91]" />
-            <h2 className={`${handClass} mt-1 text-3xl`}>Brain dump</h2>
+            <h2 className={`${handClass} mt-1 text-3xl`}>Overthinking??</h2>
             <p className="mt-1 max-w-sm text-sm font-medium leading-6 text-[#7a4a5c] [text-wrap:balance]">Write what's on your mind, then turn it into a note, task, goal or date.</p>
             <div className="mt-5 flex w-full flex-wrap justify-center gap-3">
                 <button type="button" onClick={() => { setOpen(true); setStage('write'); }} className={`h-11 ${whitePill}`}>+ Add thoughts</button>

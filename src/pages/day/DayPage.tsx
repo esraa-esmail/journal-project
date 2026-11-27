@@ -17,6 +17,7 @@ import brainWriteBg from './brain-write-bg.png';
 import brainArrow from './brain-arrow.png';
 import selfCareIcon from './self-care-icon.png';
 import dayJournalGirl from './day-journal-girl.png';
+import ginghamTile from './gingham-tile.png'; // your gingham picture, cut to a seamless tile of 6 x 3 checks
 
 type Priority = 'high' | 'medium' | 'low';
 type Category = { id: string; name: string };
@@ -37,10 +38,10 @@ async function markActive(targetDay: string) {
 }
 const readDate = (v: string | null) => { const d = v ? new Date(`${v}T12:00:00`) : new Date(); return Number.isNaN(d.getTime()) ? new Date() : d };
 // same fonts as the week page: title font for the date, Chewy-style heading font (.wk-h) for every heading
-// (same as the month title on the categories page: Chewy, #a8667f; headings use the bubble-name pink #c96f91)
+// (same as the month title on the categories page: Chewy, #8a4660; headings use the bubble-name pink #c96f91)
 const DAY_TITLE_FONT_NAME = 'Chewy';
-const DAY_TITLE_COLOR = '#a8667f';
-const DAY_HEADING_COLOR = '#c96f91';
+const DAY_TITLE_COLOR = '#8a4660';
+const DAY_HEADING_COLOR = '#ad4a72';
 const DAY_HEADING_FONT_NAME = 'Chewy';
 const DAY_TITLE_FONT = `'${DAY_TITLE_FONT_NAME}', 'Baloo Bhaijaan 2', 'Segoe Script', cursive`;
 const DAY_HEADING_FONT = `'${DAY_HEADING_FONT_NAME}', 'Segoe Script', cursive`;
@@ -48,9 +49,12 @@ const fontUrl = (name: string) => `https://fonts.googleapis.com/css2?family=${na
 const DAY_TITLE_FONT_URL = fontUrl(DAY_TITLE_FONT_NAME);
 const DAY_HEADING_FONT_URL = fontUrl(DAY_HEADING_FONT_NAME);
 const zoomFor = (width: number) => Math.min(1.3, Math.max(1, 0.8 + width / 2000));
+// Shows day-brain.png / .jpg / .jpeg / .webp from this folder when it exists.
+const BRAIN_PICTURES = import.meta.glob('./day-brain.{png,jpg,jpeg,webp}', { eager: true, import: 'default' }) as Record<string, string>;
+const brainPicture: string | undefined = Object.values(BRAIN_PICTURES)[0];
 const PAPER = "relative rounded-[22px] border border-white/70 bg-white/55 p-4 shadow-[0_10px_26px_rgba(91,39,52,.10)] sm:p-5";
 const CARD_BG = { backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' } as const;
-const LABEL = "inline-block text-[10px] font-bold uppercase tracking-[.18em] text-[#9b6171]";
+const LABEL = "inline-block text-[10px] font-bold uppercase tracking-[.18em] text-[#7d3f55]";
 const HAND = "wk-h";
 
 export function DayPage() {
@@ -287,9 +291,12 @@ export function DayPage() {
   }
   async function removeSweetPhoto(photo: SweetPhoto) { await supabase.from('moments').delete().eq('id', photo.id); await supabase.storage.from('moments').remove([photo.storage_path]); setSweetPhotos(current => current.filter(item => item.id !== photo.id)); }
   const [sidebarOpen, setSidebarOpen] = useState(false), [sidebarInset, setSidebarInset] = useState(0), [zoom, setZoom] = useState(1);
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => { const query = window.matchMedia('(min-width: 1024px)'); const update = () => setIsDesktop(query.matches); update(); query.addEventListener('change', update); return () => query.removeEventListener('change', update) }, []);
   const swipeStartX = useRef<number | null>(null), titleGroupRef = useRef<HTMLDivElement>(null), titleRef = useRef<HTMLHeadingElement>(null), scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { const el = scrollRef.current; if (!el) return; const update = () => setZoom(window.innerWidth >= 640 ? 1 : zoomFor(el.clientWidth)); update(); const o = new ResizeObserver(update); o.observe(el); return () => o.disconnect() }, []);
   useEffect(() => { const id = 'day-title-font'; const href = DAY_TITLE_FONT_URL; let link = document.getElementById(id) as HTMLLinkElement | null; if (!link) { link = document.createElement('link'); link.id = id; link.rel = 'stylesheet'; document.head.appendChild(link) } if (link.href !== href) link.href = href }, []);
+  useEffect(() => { const id = 'day-todo-font'; if (document.getElementById(id)) return; const link = document.createElement('link'); link.id = id; link.rel = 'stylesheet'; link.href = 'https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,700;1,800&display=swap'; document.head.appendChild(link) }, []);
   useEffect(() => {
     const update = () => { if (window.innerWidth >= 1024) { const rect = (document.querySelector('.vision-sidebar') as HTMLElement | null)?.getBoundingClientRect(); setSidebarInset(rect && rect.width > 0 && rect.left <= 1 ? Math.round(rect.right) : 268) } else setSidebarInset(0) };
     update(); const frame = requestAnimationFrame(update); window.addEventListener('resize', update); window.addEventListener('orientationchange', update);
@@ -297,7 +304,9 @@ export function DayPage() {
   }, []);
   // the title size comes from the .month-title-text CSS (same as the month page), so no auto-fit is needed
   const dateLabel = <>{date.toLocaleDateString('en', { weekday: 'short' })}, {date.toLocaleDateString('en', { month: 'short' })} {date.getDate()}</>;
-  return <main className="month-shell relative grid h-dvh w-full max-w-full max-h-dvh min-h-0 grid-rows-[minmax(0,1fr)] gap-[6px] overflow-hidden px-4 py-2 text-[#493038] sm:px-6 lg:pb-[80px]" style={{ ['--wk-heading-font' as string]: DAY_HEADING_FONT, ...(sidebarInset ? { paddingLeft: sidebarInset + 32 } : {}), fontFamily: "'Roboto', system-ui, sans-serif", backgroundColor: '#f8e8eb', backgroundImage: `url(${paperBackground})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundAttachment: 'fixed' }}>
+  const brainCard = <div className="day-brain min-w-0">{isDesktop && brainPicture && <figure className="day-brain-figure"><img src={brainPicture} alt="" draggable={false} className="day-brain-pic" /><figcaption className={`${HAND} day-brain-caption`}>Overthinking??</figcaption></figure>}<BrainDumpCard open={brainOpen} setOpen={setBrainOpen} text={brainText} setText={setBrainText} notes={notes} onFinish={addBrain} onChanged={load} day={day} paperClass={PAPER} labelClass={LABEL} handClass={HAND} modalBg={modalBackground} questionImg={brainQuestion} writeBg={brainWriteBg} arrowImg={brainArrow} cardStyle={{ backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }} /></div>;
+  const careCard = <section className={`day-care ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-between gap-3"><h2 className={`${HAND} mt-1 text-left text-2xl`}>Glow &amp; care</h2><img src={selfCareIcon} alt="" aria-hidden="true" draggable={false} className="h-16 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-20" /></div><div className="day-care-list mt-3 space-y-2 text-left">{care.map(c => <div key={c.id} ref={el => { if (el) careRows.current.set(c.id, el); else careRows.current.delete(c.id) }} style={flying?.id === c.id ? { opacity: 0 } : undefined} className={`flex min-h-14 items-center gap-2 rounded-xl border-b border-dashed px-3 ${landed === c.id ? 'care-land' : ''} ${c.is_pinned ? 'border-[#b95560] bg-[#fff0e6]' : 'border-[#d9a6a7] bg-[#fffaf5]'}`}><button onClick={() => void toggleCare(c)} className="grid size-10 place-items-center"><Heart className={`size-6 ${c.done ? 'fill-red-500 text-red-500' : 'text-[#bd6972]'}`} /></button><span className={`flex-1 ${c.done ? 'line-through opacity-55' : ''}`}>{c.title}</span><button onClick={() => void pinCare(c)} className="flex min-h-10 items-center gap-1 rounded-full px-2 text-[10px] font-bold text-[#7d3f55]" title={c.is_pinned ? 'Unpin from future days' : 'Repeat on future days'}><Pin className={`size-4 ${c.is_pinned ? 'fill-[#c96f91] text-[#c96f91]' : ''}`} /><span className="hidden sm:inline">{c.is_pinned ? 'Daily' : 'Pin'}</span></button></div>)}</div><div className="mt-3 flex gap-2"><input ref={careInput} value={careText} onChange={e => setCareText(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addCare()} placeholder="Add gentle care" className="h-10 min-w-0 flex-1 rounded-full border border-[#e3c4cc] bg-white/80 px-4 text-sm outline-none focus:outline-2 focus:outline-[#b9818d]/55" /><button onClick={() => void addCare()} aria-label="Add" className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]"><Plus className="size-4" /></button></div></section>;
+  return <main className="month-shell relative grid h-dvh w-full max-w-full max-h-dvh min-h-0 grid-rows-[minmax(0,1fr)] gap-[6px] overflow-hidden px-4 py-2 text-[#38212a] sm:px-6 lg:pb-[80px]" style={{ ['--wk-heading-font' as string]: DAY_HEADING_FONT, ...(sidebarInset ? { paddingLeft: sidebarInset + 32 } : {}), fontFamily: "'Roboto', system-ui, sans-serif", backgroundColor: '#f8e8eb', backgroundImage: `linear-gradient(rgba(150,72,100,.09), rgba(150,72,100,.09)), url(${paperBackground})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundAttachment: 'fixed' }}>
     <style>{`
       @import url('${DAY_TITLE_FONT_URL}');
       @import url('${DAY_HEADING_FONT_URL}');
@@ -306,15 +315,13 @@ export function DayPage() {
       .month-shell{isolation:isolate}
       .day-mood{perspective:240px;transition:transform .2s}.day-mood:hover{transform:translateY(-2px)}.day-emoji{transform-style:preserve-3d;filter:drop-shadow(0 4px 3px rgba(110,45,65,.35));animation:dayBob 3.2s ease-in-out infinite}.day-mood:hover .day-emoji{animation-duration:1.3s;scale:1.18}.day-emoji.on{scale:1.28;animation:dayPop .7s cubic-bezier(.2,.9,.3,1.4),dayBob 1.8s ease-in-out .7s infinite}.day-energy{perspective:200px}.day-bolt{display:block;font-size:17px;line-height:1;transition:filter .25s,opacity .25s;filter:grayscale(1);opacity:.3}.day-bolt.on{filter:drop-shadow(0 0 4px rgba(255,185,50,.85));opacity:1;animation:dayBob 2.6s ease-in-out infinite}.day-bolt.pop{scale:1.2;animation:dayPop .7s cubic-bezier(.2,.9,.3,1.4),dayBob 1.8s ease-in-out .7s infinite}@keyframes dayBob{0%,100%{transform:translateY(0) rotateY(-22deg) rotateX(8deg)}50%{transform:translateY(-3px) rotateY(22deg) rotateX(-8deg)}}@keyframes dayPop{0%{transform:scale(.6) rotateY(0)}60%{transform:scale(1.35) rotateY(360deg)}100%{transform:scale(1) rotateY(360deg)}}@media (prefers-reduced-motion:reduce){.day-emoji,.day-bolt{animation:none!important}}
       /* short desktop screens: keep the five moods visible without scrolling */
-      @media (min-width:640px) and (max-height:760px){.month-shell .day-mood-title{font-size:1rem;margin:0;white-space:nowrap}.month-shell .day-mood-list{margin-top:4px;gap:4px}.month-shell .day-mood{flex-direction:row;justify-content:flex-start;gap:6px;width:96px;height:30px;padding:0 8px;border-radius:99px}.month-shell .day-emoji{margin:0;font-size:18px;line-height:22px}.month-shell .day-mood span:last-child{margin:0}}
+      @media (min-width:640px) and (max-width:1023px) and (max-height:760px){.month-shell .day-mood-title{font-size:1rem;margin:0;white-space:nowrap}.month-shell .day-mood-list{margin-top:4px;gap:4px}.month-shell .day-mood{flex-direction:row;justify-content:flex-start;gap:6px;width:96px;height:30px;padding:0 8px;border-radius:99px}.month-shell .day-emoji{margin:0;font-size:18px;line-height:22px}.month-shell .day-mood span:last-child{margin:0}}
       @media (min-width:1024px){.month-shell .wk-scroll{padding-top:12px}}
       /* tall desktop screens: same phone design, with bigger text, rows and moods */
-      @media (min-width:1024px) and (min-height:761px){.month-shell .day-todo-title{font-size:clamp(2rem,4.6dvh,2.6rem)}.month-shell .day-task{min-height:clamp(62px,8dvh,72px);border-radius:36px;padding-left:18px;padding-right:18px}.month-shell .day-task-text{font-size:clamp(18px,2.3dvh,21px)}.month-shell .day-mood-title{font-size:clamp(1.5rem,3.2dvh,1.9rem);margin:0}.month-shell .day-mood-col{margin-top:171%}.month-shell .day-mood-list{margin-top:6px;gap:6px}.month-shell .day-mood{width:128px;height:clamp(42px,4.8dvh,56px);border-radius:20px}.month-shell .day-emoji{font-size:21px;line-height:24px}.month-shell .day-emoji.on{scale:1.12}.month-shell .day-mood span:last-child{font-size:12px;line-height:14px;margin:0}}
-      @media (min-width:1024px) and (max-height:760px){.month-shell .day-mood-list{grid-template-columns:1fr 1fr}.month-shell .day-mood-title{text-align:center}.month-shell .day-mood{width:100%;max-width:96px}}
       /* keep the task rows inside the pink shape, whose bottom corners curve inwards */
       @media (min-width:640px){.month-shell .day-todo{padding-bottom:112px}.month-shell .day-task-list{margin-left:16px;margin-right:16px;padding-left:8px;padding-right:8px}}
       .month-shell .sq-paper{width:101%;margin:35% 0 0 0;aspect-ratio:1/1.2;border-radius:50%}.month-shell .sq-text{font-size:clamp(.75rem,12.5cqw,2.3rem)}
-      .month-shell .day-todo-title{color:#c2548a}
+      .month-shell .day-todo-title{color:#a43f72}
       .planner-frame{position:relative;width:100%;height:100%;min-height:0;border-radius:32px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.2);overflow:hidden}
             .vision-header{gap:8px}
       @media (max-width:639px){.month-shell{padding:6px 8px}.vision-header{padding:2px 4px}}
@@ -338,6 +345,77 @@ export function DayPage() {
       @keyframes wkRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
       .wk-rise{animation:wkRise .65s cubic-bezier(.22,.8,.25,1) both}
       @media(prefers-reduced-motion:reduce){.month-page-turn,.wk-rise{animation:none!important}}
+      /* the five moods share whatever height is left under the quote bubble */
+      @media (max-width:1023px){.month-shell .day-mood-col{align-self:stretch;display:flex;flex-direction:column;min-height:0;padding-bottom:6px}.month-shell .day-mood-card{flex:1;display:flex;flex-direction:column;min-height:0}.month-shell .day-mood-list{flex:1;display:flex;flex-direction:column;align-items:center;min-height:0;gap:5px;margin-top:4px}.month-shell .day-mood{flex:1 1 0;height:auto;min-height:34px;max-height:64px;padding-top:0;padding-bottom:0;overflow:hidden}.month-shell .day-emoji{font-size:20px;line-height:22px}.month-shell .day-emoji.on{scale:1.08}.month-shell .day-mood span:last-child{font-size:11px;line-height:12px;margin:0}}
+      @media (max-width:639px){.month-shell .day-mood-title{font-size:1.15rem;line-height:1.1;margin:0}}
+      /* phones: smaller task text, the pink shape starts higher, and everything fits the first screen */
+      @media (max-width:639px){.month-shell .wk-scroll{padding-top:6px}.month-shell .day-todo{min-height:0;height:calc(100dvh - 164px);padding-top:14px}.month-shell .wk-scroll:has(.wk-pill) .day-todo{height:calc(100dvh - 218px)}.month-shell .day-todo-title{font-size:clamp(1.15rem,5.8vw,1.6rem)}.month-shell .day-task-list{gap:0}.month-shell .day-task{min-height:44px;padding-top:4px;padding-bottom:4px;border-radius:22px}.month-shell .day-task-text{font-size:14px}.month-shell .day-task button{width:20px;height:20px}.month-shell .day-mood-title{font-size:1rem}}
+      /* desktop: pink shape on the left, moods and Brain dump on the right, smaller cards below */
+      @media (min-width:1024px){
+        .month-shell .vision-header{min-height:46px;padding-top:0;padding-bottom:0}
+        .month-shell .wk-scroll{padding:24px 14px 24px 6px}
+        .month-shell [class*="grid-cols-[66%"]{max-width:none;grid-template-columns:36% 1.4% 15% 3.6% minmax(0,1fr);column-gap:0}
+        .month-shell .day-todo{grid-column:1;grid-row:1;height:calc(100dvh - 196px);min-height:360px;padding-top:12px;padding-bottom:70px}
+        .month-shell .wk-scroll:has(.wk-pill) .day-todo{height:calc(100dvh - 250px)}
+        .month-shell .day-quote{grid-column:3;grid-row:1}
+        .month-shell .sq-paper{margin-top:11%}
+        .month-shell .day-todo-title{font-size:1.7rem}
+        .month-shell .day-task-list{gap:0;margin-left:8px;margin-right:8px;padding-left:6px;padding-right:6px}
+        .month-shell .day-task{min-height:42px;padding:4px 12px;border-radius:22px}
+        .month-shell .day-task-text{font-size:14px}
+        .month-shell .day-task button{width:20px;height:20px}
+        .month-shell .day-mood-col{grid-column:5;grid-row:1;margin-top:0;display:flex;flex-direction:column;gap:14px}
+        .month-shell .day-mood-title{font-size:1.4rem;margin:0}
+        .month-shell .day-mood-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}
+        .month-shell .day-mood{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:62px;padding:0;border-radius:18px}
+        .month-shell .day-emoji{font-size:24px;line-height:30px}
+        .month-shell .day-mood span:last-child{font-size:11px;line-height:14px;margin:0}
+        .month-shell .day-brain>section{padding:12px}
+        .month-shell .day-brain>section>svg{width:22px;height:22px}
+        .month-shell .day-brain h2{font-size:1.5rem;margin:0}
+        .month-shell .day-brain p{font-size:13px;line-height:1.45}
+        .month-shell .day-brain section>div{margin-top:10px;gap:8px}
+        .month-shell .day-brain button{height:36px;padding:0 14px;font-size:13px}
+        .month-shell .day-lower{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:40px;align-items:stretch}
+        .month-shell .day-care,.month-shell .day-close{padding:14px}
+        .month-shell .day-care h2,.month-shell .day-close h2{font-size:1.35rem}
+        .month-shell .day-care img{height:56px}
+        .month-shell .day-care .min-h-14{min-height:42px}
+        .month-shell .day-close{grid-column:1/-1}
+        .month-shell .day-close img[aria-hidden="true"]{height:88px}
+        .month-shell .day-fields{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:8px}
+        .month-shell .day-fields span.font-bold{font-size:15px}
+        /* Brain dump sits open under the moods (no card): big floating picture, with the text beside it */
+        .month-shell .day-brain{display:flex;flex-direction:row-reverse;align-items:center;justify-content:center;gap:10px;padding:14px;border-radius:22px;border:1px solid rgba(255,255,255,.7);background:url("${todoBackground}") center/cover;box-shadow:0 10px 26px rgba(91,39,52,.10)}
+        .month-shell .day-brain-figure{flex:0 0 40%;min-width:0;margin:0;display:flex;flex-direction:column;align-items:center}
+        .month-shell .day-brain-caption{font-size:1.5rem;margin-top:4px;text-align:center}
+        .month-shell .day-brain:has(.day-brain-figure) h2{display:none}
+        .month-shell .day-brain-pic{width:100%;height:auto;max-height:min(170px,calc(100dvh - 400px));object-fit:contain;filter:drop-shadow(0 10px 12px rgba(150,60,95,.25));animation:dayBrainFloat 2.8s ease-in-out infinite}
+        .month-shell .day-brain>section{flex:1;min-width:0;background:none!important;border:0;box-shadow:none;padding:0}
+        .month-shell .day-brain>section>svg{display:none}
+        @keyframes dayBrainFloat{0%,100%{transform:translateY(7px)}50%{transform:translateY(-9px)}}
+        @media (prefers-reduced-motion:reduce){.month-shell .day-brain-pic{animation:none}}
+      }
+      /* Cream & Rose style for the to-do list and the quote bubble */
+      .month-shell .day-todo-title{font-family:'Nunito',sans-serif;font-style:italic;font-weight:800;letter-spacing:0;color:${DAY_HEADING_COLOR}}
+      .month-shell .day-task{background:#fdf4ec!important;border-radius:999px;box-shadow:0 3px 8px rgba(120,45,65,.16)}
+      .month-shell .day-task-text{font-family:'Nunito',sans-serif;font-weight:700;color:#4f1b2d}
+      .month-shell .day-task-text.line-through{opacity:.8;color:#4f1b2d}
+      .month-shell .day-task button{border-color:#b23a5c!important}
+      /* Cream & Rose shape: the list text sits inside the pink shape, the quote card is the cream bubble (placed by MergedBackdrop) */
+      .month-shell .day-todo{padding-left:10.5%;padding-right:9.5%}
+      .month-shell .sq-wrap{width:var(--sq-w,100%);left:var(--sq-l,0);top:var(--sq-t,0);margin:0}
+      .month-shell .sq-paper{width:100%;margin:0;aspect-ratio:316/436;padding:13% 9%;border-radius:50%;background:none;box-shadow:none}
+      .month-shell .sq-gloss{display:none}
+      .month-shell .sq-text{font-size:clamp(.6rem,10cqw,1.6rem);line-height:1.2}
+      .month-shell .sq-label{font-size:clamp(10px,11.5cqw,22px);top:57%}
+      /* the pink shape hugs the list (like the design) instead of stretching to the bottom of the screen */
+      .month-shell .day-todo{height:auto!important;min-height:0!important;max-height:calc(100dvh - 196px);padding-top:7%;padding-bottom:10.6%}
+      .month-shell .day-task-list{-webkit-mask-image:none!important;mask-image:none!important;margin-top:4%;padding-bottom:0}
+      .month-shell .day-task{margin-bottom:0}
+      /* bubble: no shine band, the hand moves again */
+      .month-shell .sq-shine{display:none}
+      ${THEME === 'gingham' ? `.month-shell .day-task{background:#fffdfc!important;box-shadow:0 4px 10px rgba(171,74,110,.16)!important}.month-shell .day-task-list>.day-task{height:calc(var(--sq-w,150px)*.34);min-height:0;flex-shrink:0;margin:0 0 calc(var(--sq-w,150px)*.05)!important;padding-top:0;padding-bottom:0}.month-shell .day-task-text{font-size:clamp(13px,calc(var(--sq-w,150px)*.11),20px)}` : ''}
     `}</style>
     <section className="relative mx-auto flex min-h-0 w-full max-w-[620px] flex-col gap-[6px] overflow-visible pb-[72px] lg:max-w-[1020px] lg:pb-0">
       <header className="vision-header relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center sm:px-7 sm:py-4 lg:min-h-[62px] lg:px-4 lg:py-1">
@@ -356,18 +434,17 @@ export function DayPage() {
           <div ref={scrollRef} className="wk-scroll absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-8 pt-5 max-sm:px-2 max-sm:pt-10 sm:px-8 sm:pt-7 lg:px-10"><ZoomBox zoom={zoom}>
             {today !== day && <div className="mb-5 flex justify-center"><button type="button" onClick={() => navigate(`/day?date=${today}`)} className="wk-pill">Back to today</button></div>}
             {loading ? <div className="grid min-h-[40vh] place-items-center"><Loader2 className="size-8 animate-spin text-[#c96f91]" /></div> : <>
-              <div ref={blobRoot} className="relative isolate mx-auto grid w-full max-w-[clamp(550px,90dvh,820px)] items-start grid-cols-[66%_minmax(0,1fr)] gap-x-[3%] gap-y-0"><section ref={quoteCard} className="wk-rise min-w-0 text-center col-start-2 row-start-1"><ScratchQuote quote={quote} day={day} /></section><div className="contents"><section ref={todoCard} className={`day-todo relative min-w-0 order-1 col-start-1 row-start-1 min-h-[210px] px-3 pb-9 pt-5 flex min-h-[400px] flex-col max-sm:min-h-[440px] ${today !== day ? 'h-[calc(100dvh-250px)] sm:h-[calc(100dvh-234px)]' : 'h-[calc(100dvh-196px)] sm:h-[calc(100dvh-180px)]'}`}><h2 className={`${HAND} day-todo-title text-[clamp(1.4rem,7.4vw,1.8rem)] max-sm:text-[clamp(1.4rem,7.4vw,2.1rem)] !block text-center`}>Your to-do list</h2><div ref={listRef} className="day-task-list space-y-3 -mx-2 mt-1 overflow-y-auto overflow-x-hidden p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-34px),transparent)] min-h-0 flex-1">{tasks.length === 0 && <p className="rounded-xl border-2 border-dashed border-[#e3c4cc] p-6 text-center text-sm italic">Nothing waiting for you today ♡</p>}{tasks.map(t => <div key={t.id} ref={el => { if (el) rowRefs.current.set(t.id, el); else rowRefs.current.delete(t.id) }} onPointerDown={e => rowDown(e, t.id)} onPointerMove={rowMove} onPointerUp={rowEnd} onPointerCancel={rowEnd} className={`day-task flex w-full select-none items-center bg-[radial-gradient(circle_at_30%_22%,#fff_0%,#ffeaf2_55%,#ffd3e3_100%)] py-2 text-left transition min-h-[60px] gap-2 rounded-[28px] px-3 ${dragId === t.id ? 'relative z-10 cursor-grabbing shadow-[0_14px_28px_rgba(60,25,40,.30)]' : 'cursor-grab shadow-[5px_5px_12px_rgba(150,90,110,.28),-4px_-4px_10px_rgba(255,255,255,.95)]'}`} style={{ WebkitTouchCallout: 'none' }}><button onClick={() => void toggleTask(t)} aria-label={t.done ? 'Mark as not done' : 'Mark as done'} className={`grid shrink-0 place-items-center border-2 border-[#c2548a] text-[12px] font-bold leading-none text-white transition rounded-full size-6 ${t.done ? 'day-pop !border-[#7cc576] bg-[#7cc576]' : 'bg-transparent hover:bg-[#c2548a]/10'}`}>{t.done ? '✓' : ''}</button><span className={`day-task-text min-w-0 flex-1 break-words text-[17px] font-bold leading-snug transition text-[#c2548a] ${t.done ? 'line-through opacity-45' : ''}`}>{t.title}</span><span aria-hidden="true" className="shrink-0 select-none text-lg leading-none text-[#c2548a]/40">⋮</span></div>)}</div></section><div className="day-mood-col order-2 min-w-0 col-start-2 row-start-1 mt-[176%]"><section className="day-mood-card relative"><div className="flex flex-col items-center gap-2 text-center"><div><h2 className={`${HAND} day-mood-title mt-1 text-[clamp(1.05rem,5vw,1.4rem)]`}>How is today?</h2></div><div className="hidden">{[1, 2, 3, 4, 5].map(n => <button key={n} onClick={() => void saveEntry({ energy: n })} aria-label={`Energy ${n}`} className={`day-energy grid size-8 place-items-center rounded-full border ${entry.energy === n ? 'border-[#c96f91] bg-[#f6c5c7]' : 'border-[#e3b8b7] bg-[#fff5ed]'}`}><span className={`day-bolt ${entry.energy && n <= entry.energy ? 'on' : ''} ${entry.energy === n ? 'pop' : ''}`} style={{ animationDelay: `${-n * 0.35}s` }}>⚡</span></button>)}</div></div><div className="day-mood-list mt-2 grid grid-cols-1 justify-items-center gap-2">{MOODS.map((m, i) => <button key={m.name} onClick={() => void saveEntry({ moods: entry.moods.includes(m.name) ? [] : [m.name] })} className={`day-mood border px-1 text-center flex h-[clamp(48px,7dvh,64px)] w-[78px] flex-col items-center justify-center rounded-[20px] py-0 ${entry.moods.includes(m.name) ? 'border-[#c96f91] bg-[#f6c5c7] shadow-sm' : 'border-[#e3b8b7] bg-[#fffaf5]'}`}><span className={`day-emoji mx-auto block w-fit text-[26px] leading-7 ${entry.moods.includes(m.name) ? 'on' : ''}`} style={{ animationDelay: `${-i * 0.5}s` }}>{m.icon}</span><span className="mt-0.5 block truncate text-[10px] font-bold">{m.name}</span></button>)}</div></section></div></div><MergedBackdrop root={blobRoot} quote={quoteCard} todo={todoCard} /></div>
-              <div className="mx-auto mt-5 grid w-full max-w-[clamp(550px,90dvh,820px)] grid-cols-1 gap-5"><div className="min-w-0"><BrainDumpCard open={brainOpen} setOpen={setBrainOpen} text={brainText} setText={setBrainText} notes={notes} onFinish={addBrain} onChanged={load} day={day} paperClass={PAPER} labelClass={LABEL} handClass={HAND} modalBg={modalBackground} questionImg={brainQuestion} writeBg={brainWriteBg} arrowImg={brainArrow} cardStyle={{ backgroundImage: `url(${todoBackground})`, backgroundSize: 'cover', backgroundPosition: 'center' }} /></div>
-                <section className={`${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-between gap-3"><h2 className={`${HAND} mt-1 text-left text-2xl`}>Glow &amp; care</h2><img src={selfCareIcon} alt="" aria-hidden="true" draggable={false} className="h-16 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-20" /></div><div className="mt-3 space-y-2 text-left">{care.map(c => <div key={c.id} ref={el => { if (el) careRows.current.set(c.id, el); else careRows.current.delete(c.id) }} style={flying?.id === c.id ? { opacity: 0 } : undefined} className={`flex min-h-14 items-center gap-2 rounded-xl border-b border-dashed px-3 ${landed === c.id ? 'care-land' : ''} ${c.is_pinned ? 'border-[#b95560] bg-[#fff0e6]' : 'border-[#d9a6a7] bg-[#fffaf5]'}`}><button onClick={() => void toggleCare(c)} className="grid size-10 place-items-center"><Heart className={`size-6 ${c.done ? 'fill-red-500 text-red-500' : 'text-[#bd6972]'}`} /></button><span className={`flex-1 ${c.done ? 'line-through opacity-55' : ''}`}>{c.title}</span><button onClick={() => void pinCare(c)} className="flex min-h-10 items-center gap-1 rounded-full px-2 text-[10px] font-bold text-[#9b6171]" title={c.is_pinned ? 'Unpin from future days' : 'Repeat on future days'}><Pin className={`size-4 ${c.is_pinned ? 'fill-[#c96f91] text-[#c96f91]' : ''}`} /><span className="hidden sm:inline">{c.is_pinned ? 'Daily' : 'Pin'}</span></button></div>)}</div><div className="mt-3 flex gap-2"><input ref={careInput} value={careText} onChange={e => setCareText(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addCare()} placeholder="Add gentle care" className="h-10 min-w-0 flex-1 rounded-full border border-[#e3c4cc] bg-white/80 px-4 text-sm outline-none focus:outline-2 focus:outline-[#b9818d]/55" /><button onClick={() => void addCare()} aria-label="Add" className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]"><Plus className="size-4" /></button></div></section>
+              <div ref={blobRoot} className="relative isolate mx-auto grid w-full max-w-[clamp(550px,90dvh,820px)] items-start grid-cols-[66%_minmax(0,1fr)] gap-x-[3%] gap-y-0"><section ref={quoteCard} className="day-quote wk-rise min-w-0 text-center col-start-2 row-start-1"><ScratchQuote quote={quote} day={day} theme={THEME} texture={ginghamTile} /></section><div className="contents"><section ref={todoCard} className={`day-todo relative min-w-0 order-1 col-start-1 row-start-1 min-h-[210px] px-3 pb-9 pt-5 flex min-h-[400px] flex-col max-sm:min-h-[440px] ${today !== day ? 'h-[calc(100dvh-250px)] sm:h-[calc(100dvh-234px)]' : 'h-[calc(100dvh-196px)] sm:h-[calc(100dvh-180px)]'}`}><h2 className={`${HAND} day-todo-title text-[clamp(1.4rem,7.4vw,1.8rem)] max-sm:text-[clamp(1.4rem,7.4vw,2.1rem)] !block text-center`}>Your to-do list</h2><div ref={listRef} className="day-task-list space-y-3 -mx-2 mt-1 overflow-y-auto overflow-x-hidden p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-34px),transparent)] min-h-0 flex-1">{tasks.length === 0 && <p className="rounded-xl border-2 border-dashed border-[#e3c4cc] p-6 text-center text-sm italic">Nothing waiting for you today ♡</p>}{tasks.map(t => <div key={t.id} ref={el => { if (el) rowRefs.current.set(t.id, el); else rowRefs.current.delete(t.id) }} onPointerDown={e => rowDown(e, t.id)} onPointerMove={rowMove} onPointerUp={rowEnd} onPointerCancel={rowEnd} className={`day-task flex w-full select-none items-center bg-[radial-gradient(circle_at_30%_22%,#fff_0%,#ffeaf2_55%,#ffd3e3_100%)] py-2 text-left transition min-h-[60px] gap-2 rounded-[28px] px-3 ${dragId === t.id ? 'relative z-10 cursor-grabbing shadow-[0_14px_28px_rgba(60,25,40,.30)]' : 'cursor-grab shadow-[5px_5px_12px_rgba(150,90,110,.28),-4px_-4px_10px_rgba(255,255,255,.95)]'}`} style={{ WebkitTouchCallout: 'none' }}><button onClick={() => void toggleTask(t)} aria-label={t.done ? 'Mark as not done' : 'Mark as done'} className={`grid shrink-0 place-items-center border-2 border-[#a43f72] text-[12px] font-bold leading-none text-white transition rounded-full size-6 ${t.done ? 'day-pop !border-[#b23a5c] bg-[#b23a5c]' : 'bg-transparent hover:bg-[#a43f72]/10'}`}>{t.done ? '✓' : ''}</button><span className={`day-task-text min-w-0 flex-1 break-words text-[17px] font-bold leading-snug transition text-[#a43f72] ${t.done ? 'line-through opacity-45' : ''}`}>{t.title}</span><span aria-hidden="true" className="shrink-0 select-none text-lg leading-none text-[#6a2a40]/70">⋯</span></div>)}</div></section><div className="day-mood-col order-2 min-w-0 col-start-2 row-start-1 mt-[176%]"><section className="day-mood-card relative"><div className="flex flex-col items-center gap-2 text-center"><div><h2 className={`${HAND} day-mood-title mt-1 text-[clamp(1.05rem,5vw,1.4rem)]`}>How is today?</h2></div><div className="hidden">{[1, 2, 3, 4, 5].map(n => <button key={n} onClick={() => void saveEntry({ energy: n })} aria-label={`Energy ${n}`} className={`day-energy grid size-8 place-items-center rounded-full border ${entry.energy === n ? 'border-[#c96f91] bg-[#f6c5c7]' : 'border-[#e3b8b7] bg-[#fff5ed]'}`}><span className={`day-bolt ${entry.energy && n <= entry.energy ? 'on' : ''} ${entry.energy === n ? 'pop' : ''}`} style={{ animationDelay: `${-n * 0.35}s` }}>⚡</span></button>)}</div></div><div className="day-mood-list mt-2 grid grid-cols-1 justify-items-center gap-2">{MOODS.map((m, i) => <button key={m.name} onClick={() => void saveEntry({ moods: entry.moods.includes(m.name) ? [] : [m.name] })} className={`day-mood border px-1 text-center flex h-[clamp(48px,7dvh,64px)] w-[78px] flex-col items-center justify-center rounded-[20px] py-0 ${entry.moods.includes(m.name) ? 'border-[#c96f91] bg-[#f6c5c7] shadow-sm' : 'border-[#e3b8b7] bg-[#fffaf5]'}`}><span className={`day-emoji mx-auto block w-fit text-[26px] leading-7 ${entry.moods.includes(m.name) ? 'on' : ''}`} style={{ animationDelay: `${-i * 0.5}s` }}>{m.icon}</span><span className="mt-0.5 block truncate text-[10px] font-bold">{m.name}</span></button>)}</div></section>{isDesktop && brainCard}</div></div><MergedBackdrop root={blobRoot} quote={quoteCard} todo={todoCard} /></div>
+              <div className="day-lower mx-auto mt-5 grid w-full max-w-[clamp(550px,90dvh,820px)] grid-cols-1 gap-5">{!isDesktop && brainCard}{careCard}
                 <div className="min-w-0"><MoneyTrackerCard date={day} cardBackground={todoBackground} /></div>
-                <section className={`${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-center gap-3"><h2 className={`${HAND} mt-1 min-w-0 text-2xl`}>Before you close the day</h2><img src={dayJournalGirl} alt="" aria-hidden="true" draggable={false} className="h-32 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-36" /></div><div className="mt-4 grid gap-3 text-left sm:grid-cols-2">{([['win_text', "I'm proud that I… 🎀"], ['heavy_text', 'Honestly, I feel… 🥺'], ['gratitude_text', "I'm thankful for… 🌷"]] as const).map(([k, label]) => <label key={k} className="block"><span className="text-[20px] font-bold leading-snug text-[#9b6171]">{label}</span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-[20px] font-bold leading-snug text-[#9b6171]">Sweetest moment 🍓</span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
+                <section className={`day-close ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-center gap-3"><h2 className={`${HAND} mt-1 min-w-0 text-2xl`}>Before you close the day</h2><img src={dayJournalGirl} alt="" aria-hidden="true" draggable={false} className="h-32 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-36" /></div><div className="day-fields mt-4 grid gap-3 text-left sm:grid-cols-2">{([['win_text', "I'm proud that I… 🎀"], ['heavy_text', 'Honestly, I feel… 🥺'], ['gratitude_text', "I'm thankful for… 🌷"]] as const).map(([k, label]) => <label key={k} className="block"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">{label}</span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">Sweetest moment 🍓</span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
           </ZoomBox></div>
         </section>
       </div>
     </section>
     {flying && createPortal(<div ref={ghostRef} aria-hidden="true" className="pointer-events-none fixed z-[400] flex items-center gap-2 overflow-hidden rounded-xl border border-[#e3c4cc] bg-[#fffaf5] px-4 text-sm text-[#493038] shadow-[0_14px_28px_rgba(120,50,70,.28)]" style={{ left: flying.rect.left, top: flying.rect.top, width: flying.rect.width, height: flying.rect.height }}><Heart className="size-5 shrink-0 fill-[#e58aa8] text-[#e58aa8]" /><span className="truncate">{flying.text}</span></div>, document.body)}
     <ContinueButton label="Continue" onClick={() => navigate(`/week?date=${day}`)} disabled={loading} />
-    {taskOpen && <Sheet close={() => setTaskOpen(false)} title="Add a new step"><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#9b6171]">Step<input autoFocus value={taskTitle} onChange={e => setTaskTitle(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addTask()} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]" /></label><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#9b6171]">Category<select value={taskCategory} onChange={e => setTaskCategory(e.target.value)} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]"><option value="">Choose category</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button type="button" onClick={() => void addTask()} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]">Add to today</button></Sheet>}
+    {taskOpen && <Sheet close={() => setTaskOpen(false)} title="Add a new step"><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#7d3f55]">Step<input autoFocus value={taskTitle} onChange={e => setTaskTitle(e.target.value)} onKeyDown={e => e.key === 'Enter' && void addTask()} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]" /></label><label className="mt-4 block text-[11px] font-bold uppercase tracking-wider text-[#7d3f55]">Category<select value={taskCategory} onChange={e => setTaskCategory(e.target.value)} className="mt-1.5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm normal-case tracking-normal text-[#3b2830]"><option value="">Choose category</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button type="button" onClick={() => void addTask()} className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]">Add to today</button></Sheet>}
 
     {convert && <Sheet close={() => setConvert(null)} title="Organize this thought"><p className="mt-4 rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 py-3 text-sm leading-6 text-[#3b2830]">{convert.body}</p><div className="mx-auto mt-5 grid w-fit grid-cols-2 gap-3">{(['note', 'task', 'goal', 'date'] as const).map(t => <button key={t} type="button" onClick={() => setConvertType(t)} className={`grid size-24 place-items-center rounded-full text-sm font-medium capitalize text-[#6b2c46] shadow-[0_8px_18px_rgba(60,25,40,.3)] transition hover:-translate-y-0.5 sm:size-28 ${convertType === t ? 'border-[3px] border-[#d9779b] bg-[#f7c8dc]' : 'bg-white'}`}>{t}</button>)}</div>{convertType !== 'note' && <input type="date" value={convertDate} onChange={e => setConvertDate(e.target.value)} className="mt-5 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm text-[#3b2830]" />}{['task', 'goal'].includes(convertType) && <select value={convertCategory} onChange={e => setConvertCategory(e.target.value)} className="mt-3 h-11 w-full rounded-2xl border border-[#e3c4cc] bg-white/80 px-4 text-sm text-[#3b2830]"><option value="">Choose category</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}<button type="button" onClick={() => void organize()} className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-white text-sm font-semibold text-[#6b2c46] shadow-[0_8px_20px_rgba(60,25,40,.3)] transition hover:bg-[#fff3f6]">Save as {convertType}</button></Sheet>}
   </main>
@@ -379,8 +456,14 @@ function boxIn(el: HTMLElement, root: HTMLElement): Box {
   while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent as HTMLElement | null }
   return { x, y, w: el.offsetWidth, h: el.offsetHeight };
 }
-// Phones and tablets only: one soft shape behind the to-do list (left) and the quote bubble (top right), joined by a neck.
-// The curves were traced on a drawing: `k` scales the list's curves, `j` scales the bubble and neck with the quote box.
+// The "Cream & Rose" shape from the design: one pink list shape, joined by a small neck to the cream "Daily surprise" bubble.
+// Every curve was traced on the design in its own pixel space (list 890x741, bubble 316x436, list starts at 36,56) and is scaled
+// with the to-do card width, so the proportions never change. If the card is taller than the design, the extra height is added
+// in a straight stretch on the left and right sides, so the corners keep their exact curves.
+// which look to use: 'cream' = 01 Cream & Rose, 'gingham' = 04 Gingham & White
+const THEME: 'cream' | 'gingham' = 'gingham';
+const DESIGN = { x: 36, y: 56, w: 890, h: 741 };
+const BUBBLE = { x: 912, y: 30, w: 316, h: 436, cx: 1070, cy: 248, rx: 158, ry: 218 };
 function MergedBackdrop({ root, quote, todo }: { root: RefObject<HTMLDivElement | null>; quote: RefObject<HTMLElement | null>; todo: RefObject<HTMLElement | null> }) {
   const [m, setM] = useState<{ w: number; h: number; q: Box; t: Box } | null>(null);
   // useEffect on purpose: `root` is this component's parent, and its ref is still empty during a child's layout effect
@@ -391,29 +474,51 @@ function MergedBackdrop({ root, quote, todo }: { root: RefObject<HTMLDivElement 
     const o = new ResizeObserver(measure);[r, q, t].forEach(el => o.observe(el));
     return () => o.disconnect();
   }, [root, quote, todo]);
-  if (!m || m.w <= 0 || m.h <= 0) return null;
-  const k = m.w / 846, { t, q } = m, j = q.w / 323;
-  const L = t.x, T = t.y, R = t.x + t.w, B = t.y + t.h;
-  const drop = 100; // how far the bubble and its neck sit below the top of the list
-  const at = (x: number, y: number) => `${q.x + (x - 523) * j},${T + (y * 1.1 + drop) * j}`; // a point on the bubble side
-  const edge = (x: number, y: number) => `${R + (x - 493) * j},${T + (y + drop) * j}`; // a point on the list's right edge
-  const list = [
-    `M ${L},${T + 160 * k}`,
-    `C ${L},${T + 50 * k} ${L + 118 * k},${T} ${L + 288 * k},${T}`,
-    `L ${R - 155 * j},${T + j}`,
-    `C ${R - 75 * j},${T + 3 * j} ${R - 50 * j},${T + 25 * j} ${R - 28 * j},${T + 70 * j}`,
-    `C ${R - 10 * j},${T + 105 * j} ${R},${T + 130 * j} ${R},${T + 200 * j}`,
-    `L ${R},${B - 150 * k}`,
-    `C ${R},${B - 40 * k} ${R - 145 * k},${B} ${R - 305 * k},${B}`,
-    `C ${L + 58 * k},${B} ${L},${B - 110 * k} ${L},${B - 260 * k} Z`,
+  const t = m?.t, q = m?.q;
+  const sx = t ? t.w / DESIGN.w : 1;
+  // the quote card is placed exactly where the bubble sits in the design (CSS variables used by .sq-wrap)
+  useEffect(() => {
+    const r = root.current; if (!r || !t || !q) return;
+    r.style.setProperty('--sq-w', `${BUBBLE.w * sx}px`);
+    r.style.setProperty('--sq-l', `${t.x + (BUBBLE.x - DESIGN.x) * sx - q.x}px`);
+    r.style.setProperty('--sq-t', `${t.y + (BUBBLE.y - DESIGN.y) * sx - q.y}px`);
+  }, [root, t, q, sx]);
+  if (!m || !t || m.w <= 0 || m.h <= 0) return null;
+  const ky = Math.min(sx, t.h / DESIGN.h); // vertical scale of the list
+  const extra = Math.max(0, t.h - DESIGN.h * ky); // straight stretch added when the card is taller than the design
+  const X = (x: number) => t.x + (x - DESIGN.x) * sx;
+  const P = (x: number, y: number, low = false) => `${X(x)},${t.y + (y - DESIGN.y) * ky + (low ? extra : 0)}`; // point on the list
+  const cx = X(BUBBLE.cx), cy = t.y + (BUBBLE.cy - DESIGN.y) * sx, rx = BUBBLE.rx * sx, ry = BUBBLE.ry * sx;
+  const onBubble = (deg: number) => `${cx + rx * Math.cos((deg * Math.PI) / 180)},${cy + ry * Math.sin((deg * Math.PI) / 180)}`;
+  const outline = [
+    `M ${P(36, 430)}`,
+    `C ${P(36, 300)} ${P(70, 180)} ${P(170, 110)}`,
+    `C ${P(250, 62)} ${P(340, 56)} ${P(440, 56)}`,
+    `C ${P(520, 56)} ${P(580, 70)} ${P(650, 66)}`,
+    `C ${P(740, 62)} ${P(800, 100)} ${P(840, 150)}`,
+    `C ${P(855, 172)} ${P(872, 184)} ${P(892, 176)}`, // soft dip into the neck (top)
+    `C ${P(912, 168)} ${P(925, 150)} ${onBubble(209.7)}`,
+    `A ${rx},${ry} 0 1 1 ${onBubble(142.7)}`, // around the bubble
+    `C ${P(932, 388)} ${P(922, 398)} ${P(924, 414)}`, // soft dip into the neck (bottom)
+    `L ${P(925, 500)}`,
+    `L ${P(925, 500, true)}`,
+    `L ${P(926, 560, true)}`,
+    `C ${P(926, 680, true)} ${P(870, 760, true)} ${P(760, 780, true)}`,
+    `C ${P(660, 798, true)} ${P(560, 800, true)} ${P(440, 796, true)}`,
+    `C ${P(300, 792, true)} ${P(160, 760, true)} ${P(90, 660, true)}`,
+    `C ${P(50, 600, true)} ${P(38, 520, true)} ${P(36, 430, true)}`,
+    'Z',
   ].join(' ');
-  const neck = `M ${edge(408, 30)} C ${edge(448, 50)} ${edge(458, 110)} ${edge(490, 110)} C ${edge(512, 110)} ${at(540, 90)} ${at(592, 46)} L ${at(660, 180)} L ${at(592, 346)} C ${at(550, 315)} ${at(535, 298)} ${edge(514, 298)} C ${edge(494, 298)} ${edge(493, 340)} ${edge(493, 400)} L ${edge(408, 400)} Z`;
-  const bubble = `M ${at(716, -17)} C ${at(803, -17)} ${at(863, 95)} ${at(863, 220)} C ${at(863, 330)} ${at(783, 395)} ${at(683, 395)} C ${at(588, 395)} ${at(513, 310)} ${at(513, 195)} C ${at(513, 75)} ${at(618, -17)} ${at(716, -17)} Z`;
-  return <svg aria-hidden="true" width={m.w} height={m.h} viewBox={`0 0 ${m.w} ${m.h}`} className="pointer-events-none absolute left-0 top-0 -z-10 overflow-visible" style={{ filter: 'drop-shadow(0 7px 11px rgba(171,74,110,.20))' }}>
-    <defs><linearGradient id="day-blob-fill" gradientUnits="userSpaceOnUse" x1="0" y1={T} x2={m.w * 0.35} y2={B}><stop offset="0" stopColor="#fffbfc" /><stop offset=".5" stopColor="#fff0f5" /><stop offset="1" stopColor="#ffe3ed" /></linearGradient><clipPath id="day-blob-clip"><path d={list} /><path d={neck} /><path d={bubble} /></clipPath></defs>
-    <g fill="url(#day-blob-fill)"><path d={list} /><path d={neck} /><path d={bubble} /></g>
-    <image href={todoBackground} x={L} y={T - 24 * j} width={q.x + q.w - L + 20 * j} height={B - T + 24 * j} preserveAspectRatio="xMidYMid slice" clipPath="url(#day-blob-clip)" />
-    <ellipse cx={L + 112 * k} cy={T + 47 * k} rx={44 * k} ry={12 * k} fill="#fff" opacity=".95" transform={`rotate(-24 ${L + 112 * k} ${T + 47 * k})`} />
+  const B = t.y + t.h;
+  const gingham = THEME === 'gingham', gpx = t.w * 0.1267, gpy = gpx * 1.008; // size of one check, measured on design 04 (the picture holds 6 x 3 checks)
+  return <svg aria-hidden="true" width={m.w} height={m.h} viewBox={`0 0 ${m.w} ${m.h}`} className="pointer-events-none absolute left-0 top-0 -z-10 overflow-visible" style={{ filter: 'drop-shadow(0 6px 10px rgba(171,74,110,.18))' }}>
+    <defs>
+      <linearGradient id="day-blob-fill" gradientUnits="userSpaceOnUse" x1={t.x} y1={t.y} x2={t.x + t.w * 0.45} y2={B}><stop offset="0" stopColor="#f6c5cd" /><stop offset="1" stopColor="#f2bdc6" /></linearGradient>
+      <linearGradient id="day-bubble-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fef3ed" /><stop offset="1" stopColor="#fcede4" /></linearGradient>
+      {gingham && [['day-gingham-l', t.x, t.y], ['day-gingham-b', cx - rx, cy - ry]].map(([id, x, y]) => <pattern key={id as string} id={id as string} patternUnits="userSpaceOnUse" x={x as number} y={y as number} width={gpx * 6} height={gpy * 3}><image href={ginghamTile} width={gpx * 6} height={gpy * 3} preserveAspectRatio="none" /></pattern>)}
+    </defs>
+    <path d={outline} fill={gingham ? 'url(#day-gingham-l)' : 'url(#day-blob-fill)'} stroke={gingham ? 'rgba(226,150,165,.4)' : 'none'} strokeWidth="1.5" />
+    <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={gingham ? 'url(#day-gingham-b)' : 'url(#day-bubble-fill)'} stroke={gingham ? 'rgba(226,150,165,.4)' : 'none'} strokeWidth="1.5" />
   </svg>;
 }
 function Sheet({ close, title, children }: { close: () => void; title: string; children: ReactNode }) {
