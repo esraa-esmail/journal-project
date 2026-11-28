@@ -200,11 +200,94 @@ function readYearCache(cacheKey: string): YearCache | null {
     }
 }
 
-// where the brain sits until the user moves it: centred at the bottom, under the two columns of bubbles
+// The arrangement the page opens with (until the user changes it): the brain at the bottom middle, 3 bubbles on each side around it.
+// Wide screens use the measurements of the approved design (an 820 x 636 drawing), scaled to the board as one piece.
+const WIDE_DESIGN = {
+    width: 820,
+    height: 636,
+    bubbleW: 214,
+    brainW: 463,
+    brainCenter: { x: 429, y: 439 },
+    // centres of the bubbles: left, right, left, right, left, right
+    bubbles: [[145, 90], [622, 92], [106, 285], [697, 231], [144, 493], [712, 479]],
+};
+
+function defaultBoard(board: { w: number; h: number }) {
+    const { w, h } = board;
+    if (w > h * 1.05) {
+        // on large screens the frame goes 28px lower than the board, and the brain stands on the bottom of the frame
+        const frameH = h + (window.innerWidth >= 1024 ? 28 : 0);
+        const k = Math.min(w / WIDE_DESIGN.width, frameH / WIDE_DESIGN.height);
+        const offsetX = (w - WIDE_DESIGN.width * k) / 2;
+        const offsetY = (frameH - WIDE_DESIGN.height * k) / 2;
+        const bubbleW = WIDE_DESIGN.bubbleW * k;
+        return {
+            bubbleW,
+            brainW: WIDE_DESIGN.brainW * k,
+            brainX: offsetX + WIDE_DESIGN.brainCenter.x * k,
+            brainY: offsetY + WIDE_DESIGN.brainCenter.y * k,
+            bubbles: WIDE_DESIGN.bubbles.map(([x, y]) => ({ x: offsetX + x * k - bubbleW / 2, y: offsetY + y * k - bubbleW / 1.18 / 2 })),
+        };
+    }
+    // tall screens (phones, upright tablets): the same shape, narrower and taller
+    const bubbleW = Math.min(w * 0.43, h * 0.25 * 1.18, 300);
+    const bubbleH = bubbleW / 1.18;
+    const brainW = Math.min(w * 0.82, h * 0.38 * 1.18);
+    const brainH = brainW / 1.18;
+    const step = Math.max(bubbleH * 0.9, Math.min(bubbleH * 1.25, (h - brainH * 0.8 - bubbleH) / 2));
+    // a little air above, when the screen is taller than the whole group
+    const startY = Math.max(0, (h - (2 * step + bubbleH * 0.8 + brainH)) / 2);
+    const far = w - bubbleW;
+    return {
+        bubbleW,
+        brainW,
+        brainX: w / 2,
+        brainY: h - brainH / 2 - startY,
+        bubbles: [
+            { x: w * 0.03, y: startY }, { x: far - w * 0.03, y: startY },
+            { x: 0, y: startY + step }, { x: far, y: startY + step * 0.92 },
+            { x: 0, y: startY + step * 2 }, { x: far, y: startY + step * 1.96 },
+        ],
+    };
+}
+
 function defaultBrainLayout(board: { w: number; h: number }): BubbleLayout {
-    const boxHeight = Math.min(board.h * 0.21, (board.w * 0.5) / 1.18);
-    const widthPct = ((boxHeight * 1.18) / board.w) * 100;
-    return { left: (100 - widthPct) / 2, top: Math.max(0, ((board.h - boxHeight - 6) / board.h) * 100), width: widthPct, rotation: 0 };
+    const { brainW, brainX, brainY } = defaultBoard(board);
+    return { left: ((brainX - brainW / 2) / board.w) * 100, top: ((brainY - brainW / 1.18 / 2) / board.h) * 100, width: (brainW / board.w) * 100, rotation: 0 };
+}
+
+// a 7th bubble goes bottom middle, an 8th top middle
+function defaultBubbleSlot(board: { w: number; h: number }, index: number): BubbleLayout {
+    const { w, h } = board;
+    const { bubbleW, bubbles } = defaultBoard(board);
+    const bubbleH = bubbleW / 1.18;
+    const slot = index % 8;
+    const { x, y } = slot < 6 ? bubbles[slot] : { x: (w - bubbleW) / 2, y: slot === 6 ? h - bubbleH : 0 };
+    const freeW = w - bubbleW;
+    const freeH = h - bubbleH;
+    return {
+        left: freeW > 1 ? (x / freeW) * 100 : 0,
+        top: freeH > 1 ? (y / freeH) * 100 : 0,
+        width: (bubbleW / Math.min(w, h * 0.9)) * 100,
+    };
+}
+
+// phones, tablets and desktops each keep their own saved arrangement
+function screenKind() {
+    return window.innerWidth < 640 ? 'phone' : window.innerWidth < 1024 ? 'tablet' : 'desktop';
+}
+
+function readSavedLayouts(bubbleKey: string, brainKey: string) {
+    let bubbles: Record<string, BubbleLayout> = {};
+    let brain: BubbleLayout | null = null;
+    try {
+        bubbles = JSON.parse(localStorage.getItem(bubbleKey) ?? '{}') as Record<string, BubbleLayout>;
+        const rawBrain = localStorage.getItem(brainKey);
+        brain = rawBrain ? (JSON.parse(rawBrain) as BubbleLayout) : null;
+    } catch {
+        // unreadable or blocked storage: the default arrangement is used
+    }
+    return { key: bubbleKey, bubbles, brain };
 }
 
 function statusLabel(goals: Goal[]) {
@@ -266,18 +349,25 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const [categories, setCategories] = useState<Category[]>(cachedMonth?.categories ?? []);
     const [loadingMonth, setLoadingMonth] = useState(!cachedMonth);
     const [openId, setOpenId] = useState<string | null>(null);
-    const bubbleLayoutKey = `category-bubble-layout-v12-${selectedMonthKey}`;
-    const [bubbleLayouts, setBubbleLayouts] = useState<Record<string, BubbleLayout>>(() => {
-        try { return JSON.parse(localStorage.getItem(bubbleLayoutKey) ?? '{}') as Record<string, BubbleLayout>; }
-        catch { return {}; }
-    });
+    const [screen, setScreen] = useState(screenKind);
+    useEffect(() => {
+        const update = () => setScreen(screenKind());
+        window.addEventListener('resize', update);
+        return () => window.removeEventListener('resize', update);
+    }, []);
+    const bubbleLayoutKey = `category-bubble-layout-v14-${screen}-${selectedMonthKey}`;
+    const brainLayoutKey = `mind-brain-layout-v4-${screen}-${selectedMonthKey}`;
+    const [savedLayouts, setSavedLayouts] = useState(() => readSavedLayouts(bubbleLayoutKey, brainLayoutKey));
+    // another month or another kind of screen: load its own arrangement (never copy the previous one over it)
+    if (savedLayouts.key !== bubbleLayoutKey) setSavedLayouts(readSavedLayouts(bubbleLayoutKey, brainLayoutKey));
+    const bubbleLayouts = savedLayouts.bubbles;
+    // null = the user never moved the brain, so the default (the middle) is used and nothing is saved
+    const savedBrainLayout = savedLayouts.brain;
+    const setBubbleLayouts = (update: (previous: Record<string, BubbleLayout>) => Record<string, BubbleLayout>) =>
+        setSavedLayouts((current) => ({ ...current, bubbles: update(current.bubbles) }));
+    const setSavedBrainLayout = (update: (previous: BubbleLayout | null) => BubbleLayout) =>
+        setSavedLayouts((current) => ({ ...current, brain: update(current.brain) }));
     const dragStartPoint = useRef<{ x: number; y: number } | null>(null);
-    const brainLayoutKey = `mind-brain-layout-v2-${selectedMonthKey}`;
-    // null = the user never moved the brain, so the default (bottom centre) is used and nothing is saved
-    const [savedBrainLayout, setSavedBrainLayout] = useState<BubbleLayout | null>(() => {
-        try { const raw = localStorage.getItem(brainLayoutKey); return raw ? JSON.parse(raw) as BubbleLayout : null; }
-        catch { return null; }
-    });
     // which bubble (or the brain, id '__brain') is selected: only the selected one shows its frame and its four resize dots, like an image on the Vision board
     const [selectedId, setSelectedId] = useState<string | null>(null);
     // a long press (about half a second, finger not moving) selects a bubble, like selecting a message in WhatsApp
@@ -622,11 +712,14 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         navigate(`/week?date=${requestedDay}&planning=required&return=${encodeURIComponent(dayTarget)}`, { replace: true });
     }
     useEffect(() => {
-        localStorage.setItem(bubbleLayoutKey, JSON.stringify(bubbleLayouts));
-    }, [bubbleLayoutKey, bubbleLayouts]);
-    useEffect(() => {
-        if (savedBrainLayout) localStorage.setItem(brainLayoutKey, JSON.stringify(savedBrainLayout));
-    }, [brainLayoutKey, savedBrainLayout]);
+        if (savedLayouts.key !== bubbleLayoutKey) return;
+        try {
+            localStorage.setItem(bubbleLayoutKey, JSON.stringify(savedLayouts.bubbles));
+            if (savedLayouts.brain) localStorage.setItem(brainLayoutKey, JSON.stringify(savedLayouts.brain));
+        } catch {
+            // storage is full or blocked: the page still works, the arrangement just is not remembered
+        }
+    }, [bubbleLayoutKey, brainLayoutKey, savedLayouts]);
     useEffect(() => {
         if (!openId) return;
         const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpenId(null); };
@@ -654,8 +747,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }, [boardEl]);
 
     function defaultBubbleLayout(index: number): BubbleLayout {
-        const slot = thoughtBubblePositions[index % thoughtBubblePositions.length];
-        return { left: parseFloat(slot.left), top: parseFloat(slot.top), width: parseFloat(slot.width) };
+        return defaultBubbleSlot(boardSize, index);
     }
 
     function bubbleLayout(id: string, index: number): BubbleLayout {
@@ -1188,7 +1280,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             position: data.position,
         };
 
-        setBubbleLayouts((previous) => ({ ...previous, [newCategory.id]: { left: 78, top: 8, width: 42 } }));
         updateCategories((current) => [...current, newCategory]);
         setSelectedId(newCategory.id);
         window.setTimeout(() => startCategoryRename(newCategory.id), 120);
@@ -1254,15 +1345,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }, [location.hash]);
 
     // two tidy columns (left and right), three rows, all the same size
-    const thoughtBubblePositions = [
-        { left: '3%', top: '0%', width: '42%', color: '#f8dfe7', delay: '0ms', imageTransform: 'none' },
-        { left: '97%', top: '0%', width: '42%', color: '#e6e0f3', delay: '90ms', imageTransform: 'none' },
-        { left: '3%', top: '33%', width: '42%', color: '#dfece3', delay: '180ms', imageTransform: 'none' },
-        { left: '97%', top: '33%', width: '42%', color: '#f3e1cf', delay: '270ms', imageTransform: 'none' },
-        { left: '3%', top: '66%', width: '42%', color: '#f2d9dc', delay: '360ms', imageTransform: 'none' },
-        { left: '97%', top: '66%', width: '42%', color: '#e4ecda', delay: '450ms', imageTransform: 'none' },
-        { left: '50%', top: '100%', width: '42%', color: '#eadfd5', delay: '540ms', imageTransform: 'none' },
-    ];
     useEffect(() => {
         if (!openId || !goalsDialogRef.current) return;
         const dialog = goalsDialogRef.current;
@@ -1448,6 +1530,8 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                 onDragStart={() => setDraggingBrain(true)}
                                 onDragStop={(_event, data) => {
                                     setDraggingBrain(false);
+                                    // a press without moving is not a change: nothing is saved
+                                    if (Math.hypot(data.x - brainBox.x, data.y - brainBox.y) <= 4) return;
                                     commitBrainBox({ x: data.x, y: data.y, width: brainBox.width });
                                 }}
                                 onResizeStart={() => setDraggingBrain(true)}
