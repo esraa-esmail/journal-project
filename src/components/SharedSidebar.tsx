@@ -1,4 +1,4 @@
-import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Sparkles, Sun, WalletCards, X } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Settings, Sparkles, Sun, WalletCards, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -7,6 +7,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { MonthCalendar } from './MonthCalendar';
 import { MonthMoneySetup } from './MonthMoneySetup';
 import { MonthlyOverviewButton } from '../pages/MonthlyOverviewPage';
+import { SettingsModal } from '../pages/SettingsPage';
 import { FutureMessageModal, useSmartNotifications, type FlyFrom, type SmartNotification } from '../components/NotificationsPage';
 import { supabase } from '../lib/supabase';
 import letterBox from './letter-box.png';
@@ -37,7 +38,7 @@ type SharedSidebarProps = {
 
 type SidebarPage = 'home' | 'vision-board' | 'month' | 'week' | 'day';
 
-type NavAction = 'month-calendar' | 'monthly-overview' | 'money-tracker' | 'future-messages' | 'notifications';
+type NavAction = 'month-calendar' | 'monthly-overview' | 'money-tracker' | 'future-messages' | 'notifications' | 'settings' | 'logout';
 
 type NavItem = {
     label: string;
@@ -62,6 +63,8 @@ const NAV_ITEMS: NavItem[] = [
     { label: 'Day', icon: Sun, href: '/day', page: 'day' },
     { label: 'Future Messages', icon: MessageCircleHeart, action: 'future-messages', fallback: '/year#future-messages' },
     { label: 'Notifications', icon: Bell, action: 'notifications' },
+    { label: 'Settings', icon: Settings, action: 'settings' },
+    { label: 'Log out', icon: LogOut, action: 'logout' },
 ];
 
 type MonthPanel = 'month-calendar' | 'monthly-overview' | 'money-tracker';
@@ -136,6 +139,7 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     };
     const [opened, setOpened] = useState<{ text: string; from: FlyFrom | null; smart: SmartNotification } | null>(null);
     const [futureFormOpen, setFutureFormOpen] = useState(false);
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [fmBounce, setFmBounce] = useState(false);
     const items: Array<SidebarNotice & { smart?: SmartNotification }> = [
         ...smart.notifications.map((item) => ({ id: item.id, kind: 'notification' as const, title: item.title, detail: item.detail, href: item.href, smart: item })),
@@ -195,10 +199,12 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
 
     // "/week", "/week/" and "/week/2026-10-26" all count as the Week page.
     const currentPath = pathname.replace(/\/+$/, '').toLowerCase() || '/';
-    const openPanel = futureFormOpen ? 'future-messages' : monthPanel ?? activePanel;
+    const openPanel = settingsOpen ? 'settings' : futureFormOpen ? 'future-messages' : monthPanel ?? activePanel;
     const isActivePage = (href?: string) => !!href && (currentPath === href || currentPath.startsWith(`${href}/`));
 
     const handleItem = (item: NavItem) => {
+        if (item.action === 'logout') { void logout(); return; }
+        if (item.action === 'settings') { setSettingsOpen(true); close(); return; }
         if (item.action === 'notifications') {
             setNotificationsOpen(value => !value);
             void smart.refresh();
@@ -240,14 +246,15 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
                         <button
                             type="button"
                             onClick={() => handleItem(item)}
+                            disabled={item.action === 'logout' && loggingOut}
                             style={ITEM_STYLE}
                             aria-current={active ? 'page' : undefined}
                             data-future-btn={item.action === 'future-messages' ? 'true' : undefined}
                             aria-expanded={isNotifications ? notificationsOpen : undefined}
-                            className={`flex w-full items-center gap-3 rounded-[22px] text-left font-semibold transition-all duration-200 ${item.action === 'future-messages' && fmBounce ? 'fm-bounce' : ''} ${active ? 'bg-gradient-to-r from-[#bd9ea9] to-[#d36f96] text-white shadow-[0_11px_20px_rgba(201,91,135,.28)]' : 'bg-[#f1d1d8] text-[#805366] shadow-[7px_7px_15px_rgba(216,154,177,.18),-7px_-7px_15px_rgba(255,255,255,.75)] hover:-translate-y-px hover:bg-[#f5e1e5]'}`}
+                            className={`flex w-full items-center gap-3 rounded-[22px] text-left font-semibold transition-all duration-200 disabled:opacity-60 ${item.action === 'future-messages' && fmBounce ? 'fm-bounce' : ''} ${active ? 'bg-gradient-to-r from-[#bd9ea9] to-[#d36f96] text-white shadow-[0_11px_20px_rgba(201,91,135,.28)]' : 'bg-[#f1d1d8] text-[#805366] shadow-[7px_7px_15px_rgba(216,154,177,.18),-7px_-7px_15px_rgba(255,255,255,.75)] hover:-translate-y-px hover:bg-[#f5e1e5]'}`}
                         >
                             <span style={ICON_STYLE} className={`grid shrink-0 place-items-center rounded-full ${active ? 'bg-white/20 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,.35)]' : 'bg-gradient-to-br from-[#fff8fb] to-[#f2cada] text-[#da79a0] shadow-[inset_0_0_0_1px_rgba(255,255,255,.75)]'}`}><Icon className="size-[18px]" /></span>
-                            <span className="flex-1">{label}</span>
+                            <span className="flex-1">{item.action === 'logout' && loggingOut ? 'Logging out…' : label}</span>
                             {active && <span className="mr-1 size-1.5 rounded-full bg-white/90" />}
                             {isNotifications && <><span className="grid size-5 place-items-center rounded-full bg-[#cf6f95] text-[9px] text-white">{items.length}</span><ChevronDown className={`size-4 transition-transform duration-300 ${notificationsOpen ? 'rotate-180' : ''}`} /></>}
                         </button>
@@ -255,20 +262,8 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
                     </div>;
                 })}
             </nav>
-
-            {/* log out comes straight after the menu items (not pinned to the screen's bottom edge, where phone toolbars can hide it) */}
-            <div style={{ paddingTop: 'clamp(.75rem,2.5dvh,1.5rem)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + .5rem)' }}>
-                <button
-                    type="button"
-                    onClick={() => void logout()}
-                    disabled={loggingOut}
-                    style={ITEM_STYLE}
-                    className="flex w-full items-center gap-3 rounded-[22px] border border-[#f0c6d2] bg-transparent text-left font-semibold text-[#9a5470] transition-all duration-200 hover:bg-white/60 disabled:opacity-60"
-                >
-                    <span style={ICON_STYLE} className="grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#fff8fb] to-[#f2cada] text-[#da79a0] shadow-[inset_0_0_0_1px_rgba(255,255,255,.75)]"><LogOut className="size-[18px]" /></span>
-                    <span className="flex-1">{loggingOut ? 'Logging out…' : 'Log out'}</span>
-                </button>
-            </div>
+            {/* breathing room under the last item, so phone toolbars never hide it */}
+            <div style={{ minHeight: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }} />
         </aside>
     </>;
 
@@ -278,6 +273,7 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
         <MonthPanelsHost panel={monthPanel} onClose={() => setMonthPanel(null)} />
         {opened && <FutureMessageModal text={opened.text} from={opened.from} onClose={() => { void markReadSafely(opened.smart); setOpened(null); }} />}
         {futureFormOpen && <FutureLetterWindow onSave={saveFutureMessage} onClose={() => setFutureFormOpen(false)} />}
+        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
         <style>{`
             @keyframes fmBounce{0%{transform:scale(1)}30%{transform:scale(1.09) rotate(-1deg)}60%{transform:scale(.98)}80%{transform:scale(1.04)}100%{transform:scale(1)}}
             @keyframes fmIcon{0%{transform:scale(1)}30%{transform:scale(1.5) rotate(-10deg)}60%{transform:scale(.92)}100%{transform:scale(1)}}
