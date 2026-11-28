@@ -14,14 +14,15 @@ HomePage — أماكن التعديل السريعة (ابحثي عن العن�
 // [01 الاستيرادات] المكتبات والأنواع الأساسية
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { SharedSidebar } from '../../components/SharedSidebar';
 import { ContinueButton } from '../../components/ContinueButton';
 import pinkPaperBackground from './image copy.png';
+import scoreRulesBackground from '../day/week-modal-bg.jpg';
 import {
   CalendarHeart,
   Flame,
-  Info,
   ListChecks,
   LoaderCircle,
   Menu,
@@ -270,7 +271,6 @@ export function HomePage() {
   const [streak, setStreak] = useState(0);
   const [name, setName] = useState('');
   const xpDialogRef = useRef<HTMLElement | null>(null);
-  const xpTriggerRef = useRef<HTMLButtonElement | null>(null);
   const messageDialogRef = useRef<HTMLDivElement | null>(null);
   const [mascotDisplay, setMascotDisplay] = useState<{ state: HomeMascotState; message: string } | null>(null);
   const mascotInitializedRef = useRef(false);
@@ -500,8 +500,7 @@ export function HomePage() {
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      if (xpRulesOpen) xpTriggerRef.current?.focus();
-      else previousFocus?.focus();
+      previousFocus?.focus();
     };
   }, [xpRulesOpen, openedMessage]);
 
@@ -602,24 +601,12 @@ export function HomePage() {
               {/* [32 CSS الكاردات / JSX] */}
               <section className="ornate-card-grid flex min-h-0 flex-[1.35] flex-col justify-center gap-4 sm:gap-3">
                 {/* [25 كارد Your Score] */}
-                <DashboardCard delay={180} className="score-card compact-stat-card lg:col-span-2">
+                <DashboardCard delay={180} onClick={() => setXpRulesOpen(true)} className="score-card compact-stat-card lg:col-span-2">
                   <div className="compact-card-row">
                     <div className="compact-card-main">
                       <div className="score-heading-group">
                         <div className="compact-title-row">
                           <p className="compact-label">Your Score</p>
-                          <button
-                            ref={xpTriggerRef}
-                            type="button"
-                            onClick={(event) => { event.stopPropagation(); setXpRulesOpen(true); }}
-                            aria-label="Show XP rules"
-                            aria-haspopup="dialog"
-                            aria-expanded={xpRulesOpen}
-                            title="How XP works"
-                            className="compact-info-button"
-                          >
-                            <Info className="size-3" />
-                          </button>
                         </div>
                         <div className="compact-value-row">
                           <strong className="compact-value">{xp} XP</strong>
@@ -678,9 +665,9 @@ export function HomePage() {
         </div>
       </div>
       {/* [11 نافذة XP] */}
-      {xpRulesOpen && (
+      {xpRulesOpen && createPortal(
         <div
-          className="fixed inset-0 z-[100] grid place-items-center bg-[#3f2830]/55 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-[#3f2830]/55 p-4 backdrop-blur-sm"
           onClick={() => setXpRulesOpen(false)}
         >
           <section
@@ -689,56 +676,47 @@ export function HomePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="xp-rules-title"
-            className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[30px] border border-white/80 bg-[#fffafa] p-6 shadow-[0_30px_90px_rgba(61,31,40,.38)] sm:p-8"
+            className="xp-sheet relative max-h-[94dvh] w-full max-w-[440px] overflow-y-auto rounded-[30px] border border-white/80 bg-[#fff6f8] bg-cover bg-center px-4 py-5 outline-none shadow-[0_30px_90px_rgba(61,31,40,.38)] sm:px-6"
+            style={{ backgroundImage: `url(${scoreRulesBackground})` }}
             onClick={(event) => event.stopPropagation()}
           >
+            <style>{`
+              .xp-sheet { font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif; color: #75485b; }
+              .xp-sheet .xp-heading { font-family: 'Chewy', 'Segoe Script', cursive; font-weight: 400; letter-spacing: .05em; color: #c96f91; line-height: 1.15; margin: 0; }
+              .xp-sheet .xp-list > div { font-size: .8rem; line-height: 1.35; border: 1px solid #f5c4d5; border-radius: 999px; padding: .45rem .9rem; background: rgba(255,255,255,.78); }
+              .xp-sheet .xp-list > div strong { font-family: 'Chewy', 'Segoe Script', cursive; font-weight: 400; font-size: 1rem; letter-spacing: .04em; color: #ad4a72; }
+            `}</style>
+
             <button
               type="button"
               onClick={() => setXpRulesOpen(false)}
               aria-label="Close XP rules"
-              className="absolute right-5 top-5 grid size-10 place-items-center rounded-full bg-[#fce8ef] text-[#75485b] transition hover:bg-[#f5c4d5]"
+              className="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-white/90 text-[#9b5d77] shadow-sm transition hover:bg-[#fce8ef]"
             >
-              <X className="size-5" />
+              <X className="size-4" />
             </button>
 
-            <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#c96f91]">Your progress system</p>
-            <h2 id="xp-rules-title" className="mt-2 pr-12 font-serif text-3xl italic text-[#533b45] sm:text-4xl">How XP works</h2>
-            <p className="mt-3 text-sm leading-6 text-[#806a71]">XP rewards real planning and completed work. Simply opening the app or moving between pages does not earn points.</p>
+            <h2 id="xp-rules-title" className="xp-heading px-9 text-center text-[1.9rem]">How your score works</h2>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="rounded-[22px] border border-[#f5c4d5] bg-[#fff6f8] p-5">
-                <div className="flex items-center gap-2 text-[#75485b]"><Trophy className="size-5" /><h3 className="font-semibold">Earn XP</h3></div>
-                <div className="mt-4 space-y-3 text-sm">
-                  <XpRule label="First real activity of the day" points="+2 XP" />
-                  <XpRule label="Complete a daily task" points="+5 XP" />
-                  <XpRule label="Complete a weekly goal" points="+20 XP" />
-                  <XpRule label="Complete a monthly goal" points="+50 XP" />
-                  <XpRule label="Complete every goal in a category" points="+100 XP" />
-                </div>
-              </div>
-
-              <div className="rounded-[22px] border border-[#f5c4d5] bg-[#fff6f8] p-5">
-                <div className="flex items-center gap-2 text-[#75485b]"><Flame className="size-5" /><h3 className="font-semibold">Streak bonuses</h3></div>
-                <div className="mt-4 space-y-3 text-sm">
-                  <XpRule label="3-day streak" points="+10 XP" />
-                  <XpRule label="7-day streak" points="+30 XP" />
-                  <XpRule label="14-day streak" points="+60 XP" />
-                  <XpRule label="30-day streak" points="+100 XP" />
-                </div>
-              </div>
+            <h3 className="xp-heading mt-4 flex items-center justify-center gap-2 text-[1.35rem]"><Trophy className="size-5" />Your score</h3>
+            <div className="xp-list mt-2 space-y-1.5">
+              <XpRule label="First real activity of the day" points="+2 XP" />
+              <XpRule label="Complete a daily task" points="+5 XP" />
+              <XpRule label="Complete a weekly goal" points="+20 XP" />
+              <XpRule label="Complete a monthly goal" points="+50 XP" />
+              <XpRule label="Complete every goal in a category" points="+100 XP" />
             </div>
 
-            <div className="mt-5 rounded-[22px] border border-[#e8cfd5] bg-white p-5">
-              <h3 className="font-semibold text-[#633f49]">Good to know</h3>
-              <ul className="mt-3 space-y-2 text-sm leading-6 text-[#806a71]">
-                <li>• Daily activity XP is awarded only once per day.</li>
-                <li>• The same achievement cannot award points twice.</li>
-                <li>• Reopening a completed goal or task removes its completion XP.</li>
-                <li>• Each next level requires more XP than the previous one.</li>
-              </ul>
+            <h3 className="xp-heading mt-4 flex items-center justify-center gap-2 text-[1.35rem]"><Flame className="size-5" />Streak bonus</h3>
+            <div className="xp-list mt-2 space-y-1.5">
+              <XpRule label="3-day streak" points="+10 XP" />
+              <XpRule label="7-day streak" points="+30 XP" />
+              <XpRule label="14-day streak" points="+60 XP" />
+              <XpRule label="30-day streak" points="+100 XP" />
             </div>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
       {/* [29 نافذة الرسالة المستقبلية] */}
       {openedMessage && (
