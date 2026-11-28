@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaFacebookF } from 'react-icons/fa6';
 import { FcGoogle } from 'react-icons/fc';
@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase';
 
 import loginPattern from './login-pattern.png';
 import loginHeader from './login-header.png';
+import signupHeader from './signup-header.png';
 
 type AuthMode = 'login' | 'signup';
 
@@ -23,6 +24,19 @@ export function LoginPage() {
     const [isLoading, setIsLoading] = useState(false);
 
     const isLogin = mode === 'login';
+
+    // no page scrolling while the login page is open (it is given back when she leaves it)
+    useEffect(() => {
+        const elements = [document.documentElement, document.body];
+        const before = elements.map((el) => ({ overflow: el.style.overflow, minWidth: el.style.minWidth }));
+        elements.forEach((el) => {
+            el.style.overflow = 'hidden';
+            el.style.minWidth = '0';
+        });
+        return () => {
+            elements.forEach((el, i) => Object.assign(el.style, before[i]));
+        };
+    }, []);
 
     function changeMode(nextMode: AuthMode) {
         if (nextMode === mode) return;
@@ -156,198 +170,204 @@ export function LoginPage() {
         'login-field flex min-h-[58px] items-center rounded-full border border-[#efe9ee] bg-[#f4f3f7] px-3 sm:min-h-[64px] sm:px-5';
 
     return (
-        <main className="login-page relative min-h-[100dvh] overflow-x-hidden bg-[#f9ecef] text-[#754c5e]">
-            <button
-                type="button"
-                onClick={() => navigate('/')}
-                aria-label="Back"
-                className="fixed right-4 top-4 z-30 grid size-14 place-items-center rounded-[22px] bg-white/90 text-3xl text-black shadow-sm transition hover:scale-105 sm:right-8 sm:top-7 sm:size-[72px]"
-            >
-                →
-            </button>
-
+        <main className="login-page relative h-[100dvh] w-full overflow-hidden bg-[#f9ecef] text-[#754c5e]">
             <section
-                className="login-sheet relative mx-auto flex min-h-[100dvh] w-full max-w-[768px] items-center justify-center px-5 py-5 sm:px-20 sm:py-7"
+                className="login-sheet relative mx-auto flex h-full overflow-hidden w-full max-w-[768px] items-center justify-center px-5 py-5 sm:px-20 sm:py-7"
                 style={{ backgroundImage: `url(${loginPattern})` }}
             >
-                <div key={mode} className="auth-card w-full max-w-[560px]">
-                    <img
-                        src={loginHeader}
-                        alt="Login"
-                        className="hero-art mx-auto mb-2 w-[68%] max-w-[390px] select-none object-contain sm:mb-3"
-                        draggable={false}
-                    />
+                <div className="login-fit w-full max-w-[560px]">
+                    <div key={mode} className="auth-card w-full">
+                        <img
+                            src={isLogin ? loginHeader : signupHeader}
+                            alt={isLogin ? 'Login' : 'Sign Up'}
+                            className="hero-art mx-auto mb-2 w-[68%] max-w-[390px] select-none object-contain sm:mb-3"
+                            draggable={false}
+                        />
 
-                    <strong className="welcome-message mx-auto mb-4 block max-w-[470px] text-center text-xs font-bold leading-5 text-[#805c6c] sm:text-sm sm:leading-6">
-                        {isLogin
-                            ? 'Welcome back. Your dreams, plans, and little wins are waiting for you.'
-                            : 'Your dreams, plans, and little wins are ready to begin.'}
-                    </strong>
+                        <strong className="welcome-message mx-auto mb-4 block max-w-[470px] text-center text-xs font-bold leading-5 text-[#805c6c] sm:text-sm sm:leading-6">
+                            {isLogin
+                                ? 'Welcome back. Your dreams, plans, and little wins are waiting for you.'
+                                : 'Your dreams, plans, and little wins are ready to begin.'}
+                        </strong>
 
-                    <form className="space-y-3.5" onSubmit={handleSubmit} noValidate>
-                        {!isLogin && (
-                            <div className={fieldClass}>
-                                <span className="field-icon" aria-hidden="true">✦</span>
-                                <input
-                                    id="name"
-                                    className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
-                                    type="text"
-                                    value={name}
-                                    onChange={(event) => {
-                                        setName(event.target.value);
-                                        setError('');
-                                    }}
-                                    placeholder="Your Name"
-                                    autoComplete="name"
-                                />
-                            </div>
-                        )}
-
-                        <div className={fieldClass}>
-                            <span className="field-icon" aria-hidden="true">●</span>
-                            <input
-                                id="email"
-                                className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
-                                type="email"
-                                value={email}
-                                onChange={(event) => {
-                                    setEmail(event.target.value);
-                                    setError('');
-                                }}
-                                placeholder="Email or Username"
-                                autoComplete="email"
-                            />
-                        </div>
-
-                        <div className="relative">
-                            <div className={`${fieldClass} relative z-10`}>
-                                <span className="field-icon text-xl" aria-hidden="true">▣</span>
-                                <input
-                                    id="password"
-                                    className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
-                                    type={showPassword ? 'text' : 'password'}
-                                    value={password}
-                                    onChange={(event) => {
-                                        setPassword(event.target.value);
-                                        setError('');
-                                    }}
-                                    placeholder="Password"
-                                    autoComplete={isLogin ? 'current-password' : 'new-password'}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword((current) => !current)}
-                                    className="grid size-10 shrink-0 place-items-center text-2xl text-[#95677a] transition hover:scale-110 hover:text-[#ad5276]"
-                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                >
-                                    {showPassword ? '◉' : '◎'}
-                                </button>
-                            </div>
-
-                            {isLogin && (
-                                <button
-                                    type="button"
-                                    onClick={handleForgotPassword}
-                                    className="mt-1.5 block w-full pr-2 text-right text-sm text-[#d27d9d] transition hover:text-[#ad5276]"
-                                >
-                                    Forgot Password?
-                                </button>
+                        <form className="space-y-3.5" onSubmit={handleSubmit} noValidate>
+                            {!isLogin && (
+                                <div className={fieldClass}>
+                                    <span className="field-icon" aria-hidden="true">✦</span>
+                                    <input
+                                        id="name"
+                                        className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
+                                        type="text"
+                                        value={name}
+                                        onChange={(event) => {
+                                            setName(event.target.value);
+                                            setError('');
+                                        }}
+                                        placeholder="Your Name"
+                                        autoComplete="name"
+                                    />
+                                </div>
                             )}
-                        </div>
 
-                        {!isLogin && (
                             <div className={fieldClass}>
-                                <span className="field-icon" aria-hidden="true">✓</span>
+                                <span className="field-icon" aria-hidden="true">●</span>
                                 <input
-                                    id="confirm-password"
+                                    id="email"
                                     className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
-                                    type={showPassword ? 'text' : 'password'}
-                                    value={confirmPassword}
+                                    type="email"
+                                    value={email}
                                     onChange={(event) => {
-                                        setConfirmPassword(event.target.value);
+                                        setEmail(event.target.value);
                                         setError('');
                                     }}
-                                    placeholder="Confirm Password"
-                                    autoComplete="new-password"
+                                    placeholder="Email or Username"
+                                    autoComplete="email"
                                 />
                             </div>
-                        )}
 
-                        {error && (
-                            <p
-                                className="message-enter rounded-2xl bg-white/80 px-4 py-3 text-center text-sm font-semibold text-red-700"
-                                role="alert"
+                            <div className="relative">
+                                <div className={`${fieldClass} relative z-10`}>
+                                    <span className="field-icon text-xl" aria-hidden="true">▣</span>
+                                    <input
+                                        id="password"
+                                        className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
+                                        type={showPassword ? 'text' : 'password'}
+                                        value={password}
+                                        onChange={(event) => {
+                                            setPassword(event.target.value);
+                                            setError('');
+                                        }}
+                                        placeholder="Password"
+                                        autoComplete={isLogin ? 'current-password' : 'new-password'}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword((current) => !current)}
+                                        className="grid size-10 shrink-0 place-items-center text-2xl text-[#95677a] transition hover:scale-110 hover:text-[#ad5276]"
+                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                    >
+                                        {showPassword ? '◉' : '◎'}
+                                    </button>
+                                </div>
+
+                                {isLogin && (
+                                    <button
+                                        type="button"
+                                        onClick={handleForgotPassword}
+                                        className="mt-1.5 block w-full pr-2 text-right text-sm text-[#d27d9d] transition hover:text-[#ad5276]"
+                                    >
+                                        Forgot Password?
+                                    </button>
+                                )}
+                            </div>
+
+                            {!isLogin && (
+                                <div className={fieldClass}>
+                                    <span className="field-icon" aria-hidden="true">✓</span>
+                                    <input
+                                        id="confirm-password"
+                                        className="w-full bg-transparent px-3 py-3 text-base outline-none placeholder:text-[#886879] sm:text-lg"
+                                        type={showPassword ? 'text' : 'password'}
+                                        value={confirmPassword}
+                                        onChange={(event) => {
+                                            setConfirmPassword(event.target.value);
+                                            setError('');
+                                        }}
+                                        placeholder="Confirm Password"
+                                        autoComplete="new-password"
+                                    />
+                                </div>
+                            )}
+
+                            {error && (
+                                <p
+                                    className="message-enter rounded-2xl bg-white/80 px-4 py-3 text-center text-sm font-semibold text-red-700"
+                                    role="alert"
+                                >
+                                    {error}
+                                </p>
+                            )}
+
+                            <button
+                                className="login-button min-h-[58px] w-full rounded-full bg-[#d77fa2] px-6 text-xl font-bold text-white transition hover:-translate-y-1 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[64px]"
+                                type="submit"
+                                disabled={isLoading}
                             >
-                                {error}
+                                {isLoading
+                                    ? isLogin
+                                        ? 'Logging in...'
+                                        : 'Creating account...'
+                                    : isLogin
+                                        ? 'Login'
+                                        : 'Sign Up'}
+                            </button>
+                        </form>
+
+                        <div className="social-divider my-5 flex items-center gap-4 text-sm text-[#76515f]">
+                            <span className="h-[2px] flex-1 bg-[#9c6f80]" />
+                            <span className="shrink-0">or continue with</span>
+                            <span className="h-[2px] flex-1 bg-[#9c6f80]" />
+                        </div>
+
+                        <div className="social-actions flex justify-center gap-7">
+                            <button
+                                className="social-button"
+                                type="button"
+                                onClick={() => handleSocialLogin('Google')}
+                                aria-label="Continue with Google"
+                            >
+                                <FcGoogle />
+                            </button>
+
+                            <button
+                                className="social-button text-[#1877f2]"
+                                type="button"
+                                onClick={() => handleSocialLogin('Facebook')}
+                                aria-label="Continue with Facebook"
+                            >
+                                <FaFacebookF />
+                            </button>
+                        </div>
+
+                        {message && (
+                            <p
+                                className="message-enter mt-3 rounded-2xl bg-white/65 px-4 py-3 text-center text-xs font-semibold leading-5"
+                                role="status"
+                            >
+                                {message}
                             </p>
                         )}
 
-                        <button
-                            className="login-button min-h-[58px] w-full rounded-full bg-[#d77fa2] px-6 text-xl font-bold text-white transition hover:-translate-y-1 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[64px]"
-                            type="submit"
-                            disabled={isLoading}
-                        >
-                            {isLoading
-                                ? isLogin
-                                    ? 'Logging in...'
-                                    : 'Creating account...'
-                                : isLogin
-                                    ? 'Login'
-                                    : 'Sign Up'}
-                        </button>
-                    </form>
-
-                    <div className="social-divider my-5 flex items-center gap-4 text-sm text-[#76515f]">
-                        <span className="h-[2px] flex-1 bg-[#9c6f80]" />
-                        <span className="shrink-0">or continue with</span>
-                        <span className="h-[2px] flex-1 bg-[#9c6f80]" />
-                    </div>
-
-                    <div className="social-actions flex justify-center gap-7">
-                        <button
-                            className="social-button"
-                            type="button"
-                            onClick={() => handleSocialLogin('Google')}
-                            aria-label="Continue with Google"
-                        >
-                            <FcGoogle />
-                        </button>
-
-                        <button
-                            className="social-button text-[#1877f2]"
-                            type="button"
-                            onClick={() => handleSocialLogin('Facebook')}
-                            aria-label="Continue with Facebook"
-                        >
-                            <FaFacebookF />
-                        </button>
-                    </div>
-
-                    {message && (
-                        <p
-                            className="message-enter mt-3 rounded-2xl bg-white/65 px-4 py-3 text-center text-xs font-semibold leading-5"
-                            role="status"
-                        >
-                            {message}
+                        <p className="account-switch mt-5 text-center text-base text-[#795665]">
+                            {isLogin
+                                ? "Don't have an account?"
+                                : 'Already have an account?'}
+                            <button
+                                className="ml-2 font-semibold text-[#d27d9d] transition hover:text-[#ad5276] hover:underline"
+                                type="button"
+                                onClick={() => changeMode(isLogin ? 'signup' : 'login')}
+                            >
+                                {isLogin ? 'Sign Up' : 'Login'}
+                            </button>
                         </p>
-                    )}
-
-                    <p className="account-switch mt-5 text-center text-base text-[#795665]">
-                        {isLogin
-                            ? "Don't have an account?"
-                            : 'Already have an account?'}
-                        <button
-                            className="ml-2 font-semibold text-[#d27d9d] transition hover:text-[#ad5276] hover:underline"
-                            type="button"
-                            onClick={() => changeMode(isLogin ? 'signup' : 'login')}
-                        >
-                            {isLogin ? 'Sign Up' : 'Login'}
-                        </button>
-                    </p>
+                    </div>
                 </div>
             </section>
 
             <style>{`
+                /* on the login page only: the install button sits where the arrow was */
+                button[aria-label="Install My Journal application"] {
+                    top: 16px !important;
+                    right: 16px !important;
+                }
+
+                @media (min-width: 640px) {
+                    button[aria-label="Install My Journal application"] {
+                        top: 28px !important;
+                        right: 32px !important;
+                    }
+                }
+
                 .login-sheet {
                     background-repeat: repeat;
                     background-size: 736px 223px;
@@ -576,6 +596,31 @@ export function LoginPage() {
                     .social-button {
                         transition: none !important;
                     }
+                }
+
+                /* ---- fit the screen: every size follows the screen height, so nothing needs scrolling ---- */
+                .login-page { height: 100vh !important; height: 100dvh !important; min-height: 0 !important; }
+                .login-page .login-sheet { height: 100% !important; min-height: 0 !important; padding-top: 1dvh !important; padding-bottom: 1dvh !important; }
+                .login-page .login-fit { position: relative; z-index: 1; max-width: 450px !important; }
+                .login-page .hero-art { width: auto !important; height: clamp(64px, 19dvh, 190px) !important; max-width: 90% !important; margin-bottom: 0.6dvh !important; }
+                .login-page .welcome-message { margin-bottom: 1.2dvh !important; font-size: clamp(11px, 1.8dvh, 14px) !important; line-height: 1.4 !important; }
+                .login-page form > * + * { margin-top: clamp(7px, 1.5dvh, 14px) !important; }
+                .login-page .login-field { min-height: 0 !important; height: clamp(42px, 7.5dvh, 60px) !important; }
+                .login-page .login-field, .login-page .login-button { box-shadow: 4px 5px 0 rgba(53, 46, 51, 0.72), 0 3px 8px rgba(113, 70, 87, 0.12) !important; }
+                .login-page .login-field input { min-width: 0; padding-top: 0 !important; padding-bottom: 0 !important; font-size: 16px !important; }
+                .login-page .login-field button { width: 32px !important; height: 32px !important; font-size: 20px !important; }
+                .login-page .field-icon { width: clamp(30px, 5.4dvh, 44px) !important; height: clamp(30px, 5.4dvh, 44px) !important; flex-basis: clamp(30px, 5.4dvh, 44px) !important; font-size: clamp(13px, 2.2dvh, 19px) !important; }
+                .login-page form .relative > button { margin-top: 0.8dvh !important; font-size: 13px !important; line-height: 1.3 !important; }
+                .login-page .login-button { min-height: 0 !important; height: clamp(42px, 7.5dvh, 60px) !important; font-size: clamp(15px, 2.6dvh, 20px) !important; }
+                .login-page .social-divider { margin-top: 1.8dvh !important; margin-bottom: 1.4dvh !important; font-size: 13px !important; line-height: 1.3 !important; }
+                .login-page .social-button { width: clamp(36px, 6.2dvh, 52px) !important; height: clamp(36px, 6.2dvh, 52px) !important; font-size: clamp(19px, 3.1dvh, 26px) !important; }
+                .login-page .account-switch { margin-top: 1.4dvh !important; font-size: 14px !important; line-height: 1.3 !important; }
+                .login-page .message-enter { padding-top: 0.6dvh !important; padding-bottom: 0.6dvh !important; font-size: 12px !important; line-height: 1.35 !important; }
+
+                /* phones: keep a free strip at the top for the install button */
+                @media (max-width: 640px) {
+                    .login-page .login-sheet { padding: 52px 24px 2.5dvh !important; }
+                    .login-page .hero-art { height: clamp(60px, 15dvh, 150px) !important; }
                 }
             `}</style>
         </main>
