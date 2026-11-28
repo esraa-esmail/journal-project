@@ -147,7 +147,7 @@ function HabitWheel({ monthKey, monthName, year }: { monthKey: string; monthName
     if (habits.length === 0) {
         return (
             <section style={{ '--i': 4 } as React.CSSProperties} className="ov-in mt-8 rounded-[30px] bg-gradient-to-br from-[#fffafa] to-[#f9e6ea] p-6 text-center shadow-[0_2px_3px_rgba(150,60,90,.22),0_14px_26px_rgba(150,60,90,.22),0_30px_48px_-14px_rgba(150,60,90,.38)]">
-                <p className="mt-2 text-sm text-[#7d6068]">Add a habit from a bubble and its ring appears here. Its days fill in as you plan and tick it in your weeks.</p>
+                <p className="mt-2 text-sm text-[#7d6068]">At the end of the month, take a moment to see how far you've come.</p>
                 {loadError && <p className="mt-2 text-xs font-semibold text-red-800">Could not load habits: {loadError}</p>}
             </section>
         );
