@@ -615,6 +615,8 @@ export function VisionBoardPage() {
                                         <svg className="empty-vision-dashes" viewBox="0 0 30 34" aria-hidden="true"><path d="M5 9l9-5M3 22l11-6" /></svg>
                                         <span className="empty-vision-copy">Fill this space with the dreams, goals,<br className="hidden sm:block" /> and moments you want to live.</span>
                                     </span>
+                                    {/* bouncing upload sign: shows that pictures are added here (the whole empty area opens the picker) */}
+                                    <span className="empty-vision-upload" aria-hidden="true"><svg viewBox="0 0 100 100"><path d="M39 12H61V46H77L50 76L23 46H39Z" fill="#a8a3a7" stroke="#a8a3a7" strokeWidth="6" strokeLinejoin="round" /><rect x="22" y="85" width="56" height="8" rx="4" fill="#a8a3a7" /></svg><span>Upload</span></span>
                                 </span>
                             </button>
                         )) : (
@@ -779,7 +781,23 @@ export function VisionBoardPage() {
                 }
                 .empty-vision-star { width: calc(var(--vt) * .5); height: calc(var(--vt) * .5); right: calc(var(--vt) * -.34); top: calc(var(--vt) * -.22); transform: rotate(10deg); }
                 .empty-vision-dashes { width: calc(var(--vt) * .4); height: calc(var(--vt) * .44); left: 0; top: 42%; stroke: #3f3036; stroke-width: 2.4; }
+                .empty-vision-upload {
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    flex: 0 0 auto;
+                    margin-top: clamp(.9rem, 2.4vh, 1.5rem);
+                    color: #8b8589;
+                    font-family: "Chewy", "Segoe Script", cursive;
+                    font-size: clamp(1.1rem, 3vh, 1.45rem);
+                    line-height: 1.2;
+                    letter-spacing: .05em;
+                    animation: emptyVisionUpload 1.5s ease-in-out infinite;
+                }
+                .empty-vision-upload svg { width: clamp(42px, 7vh, 58px); height: clamp(42px, 7vh, 58px); }
+                @keyframes emptyVisionUpload { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-9px); } }
                 @media (prefers-reduced-motion: reduce) {
+                    .empty-vision-upload { animation: none; }
                     .heart-seal { animation:none; }
                     .reflection-intro-backdrop, .reflection-intro-stage, .reflection-intro-note { animation-duration:.01ms; animation-delay:0ms; }
 
