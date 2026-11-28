@@ -1,4 +1,7 @@
 import { createPortal } from 'react-dom';
+import { Canvas } from '@react-three/fiber';
+import { Environment, Float, Lightformer } from '@react-three/drei';
+import * as THREE from 'three';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, ChevronLeft, ChevronRight, Heart, ImagePlus, Loader2, Menu, Pin, Plus, Trash2, X } from 'lucide-react';
@@ -28,7 +31,9 @@ type Entry = { moods: string[]; energy: number | null; priority_text: string; pr
 type SweetPhoto = { id: string; storage_path: string; imageUrl: string };
 const EMPTY: Entry = { moods: [], energy: null, priority_text: '', priority_done: false, win_text: '', heavy_text: '', sweet_text: '', gratitude_text: '' };
 const MOODS = [{ name: 'Happy', icon: '😄' }, { name: 'Calm', icon: '😌' }, { name: 'Okay', icon: '🙂' }, { name: 'Tired', icon: '😴' }, { name: 'Heavy', icon: '😢' }];
-const QUOTES = ['Small steps still move your life forward.', 'You are allowed to build today gently.', 'Do what matters, then let yourself breathe.', 'A clear mind begins with one honest page.', 'Progress can be quiet and still be real.', 'Today does not need to be perfect to be meaningful.', 'Make room for what gives you peace.'];
+const QUOTES = ["You've got this, girl!", "Be proud of how far you've come.", 'One step at a time. You can do it.', 'Today is a good day to try.', "Believe in yourself, you're amazing.", 'Your dreams are worth it.', "Keep going, you're doing great.", 'Be your own biggest fan.', 'Small steps, big dreams.', 'You are stronger than you think.', 'Shine in your own way.', 'Do it for the girl you want to be.', 'Good things take time. Keep going.', 'Make yourself proud today.'];
+// shown on today's page when the streak is 0: about starting fresh
+const RESTART_QUOTES = ['A new start looks good on you.', "Start today. That's enough.", "It's okay to begin again.", 'One small step is a great start.', "Fresh day, fresh start. You've got this!", 'You can always start again, girl.', 'Your story starts with today.'];
 const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 // Streak: log activity only when the day being edited is the REAL today
 async function markActive(targetDay: string) {
@@ -57,11 +62,122 @@ const CARD_BG = { backgroundImage: `url(${todoBackground})`, backgroundSize: 'co
 const LABEL = "inline-block text-[10px] font-bold uppercase tracking-[.18em] text-[#7d3f55]";
 const HAND = "wk-h";
 
+/* ---------- small 3D drawings for "Before you close the day" ---------- */
+type CuteKind = 'bow' | 'face' | 'heart' | 'cherry';
+type Vec3 = [number, number, number];
+
+const heartShape = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(0, -0.95);
+  s.bezierCurveTo(-0.25, -0.7, -1.1, -0.15, -1.1, 0.4);
+  s.bezierCurveTo(-1.1, 1.05, -0.28, 1.15, 0, 0.55);
+  s.bezierCurveTo(0.28, 1.15, 1.1, 1.05, 1.1, 0.4);
+  s.bezierCurveTo(1.1, -0.15, 0.25, -0.7, 0, -0.95);
+  return s;
+})();
+// right half of the bow (the left one is its mirror)
+const bowLoop = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(0.08, 0.14);
+  s.bezierCurveTo(0.45, 0.75, 1.35, 1.05, 1.45, 0.45);
+  s.bezierCurveTo(1.52, 0.05, 1.45, -0.5, 0.95, -0.45);
+  s.bezierCurveTo(0.6, -0.42, 0.3, -0.2, 0.08, -0.04);
+  return s;
+})();
+const bowTail = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(0.05, 0);
+  s.bezierCurveTo(0.25, -0.35, 0.45, -0.7, 0.55, -1.15);
+  s.lineTo(0.72, -0.93);
+  s.lineTo(1.0, -1.02);
+  s.bezierCurveTo(0.8, -0.6, 0.55, -0.25, 0.2, 0.05);
+  return s;
+})();
+// soft rounded edges, so a flat shape looks puffy
+const puffy = (depth: number, soft: number) => ({ depth, bevelEnabled: true, bevelThickness: soft, bevelSize: soft * 0.55, bevelSegments: 14, curveSegments: 40 });
+const curve = (a: Vec3, b: Vec3, c: Vec3) => new THREE.QuadraticBezierCurve3(new THREE.Vector3(...a), new THREE.Vector3(...b), new THREE.Vector3(...c));
+const CHERRY_STEMS = [curve([-0.5, -0.2, 0], [-0.35, 0.65, 0], [0.15, 1.05, 0]), curve([0.55, -0.35, 0], [0.55, 0.5, 0], [0.15, 1.05, 0])];
+const BROWS = [curve([-0.62, 0.42, 0.84], [-0.45, 0.5, 0.9], [-0.22, 0.62, 0.82]), curve([0.62, 0.42, 0.84], [0.45, 0.5, 0.9], [0.22, 0.62, 0.82])];
+const MOUTH = curve([-0.18, -0.55, 0.86], [0, -0.4, 0.95], [0.18, -0.55, 0.86]);
+
+function Glossy({ color }: { color: string }) {
+  return <meshPhysicalMaterial color={color} roughness={0.24} clearcoat={1} clearcoatRoughness={0.08} envMapIntensity={0.7} />;
+}
+function Ball({ at, size, color, stretch = [1, 1, 1], turn = 0 }: { at: Vec3; size: number; color: string; stretch?: Vec3; turn?: number }) {
+  return <mesh position={at} scale={stretch} rotation={[0, 0, turn]}><sphereGeometry args={[size, 32, 32]} /><Glossy color={color} /></mesh>;
+}
+function Line({ path, size, color }: { path: THREE.Curve<THREE.Vector3>; size: number; color: string }) {
+  return <mesh><tubeGeometry args={[path, 24, size, 10, false]} /><Glossy color={color} /></mesh>;
+}
+
+function CuteShape({ kind }: { kind: CuteKind }) {
+  if (kind === 'heart') return <group>
+    <mesh position={[-0.12, -0.08, -0.2]} rotation={[0, 0, 0.14]}><extrudeGeometry args={[heartShape, puffy(0.16, 0.34)]} /><Glossy color="#f2669a" /></mesh>
+    <mesh position={[0.82, 0.72, 0.35]} rotation={[0, 0, -0.35]} scale={0.38}><extrudeGeometry args={[heartShape, puffy(0.16, 0.34)]} /><Glossy color="#ffa8c8" /></mesh>
+    <Ball at={[-0.66, 0.34, 0.5]} size={0.13} color="#ffffff" stretch={[0.7, 1.4, 0.4]} turn={-0.65} />
+  </group>;
+  if (kind === 'bow') return <group position={[0, 0.1, 0]}>
+    {[-1, 1].map(side => <group key={side} scale={[side, 1, 1]}>
+      <mesh position={[0, 0, -0.3]}><extrudeGeometry args={[bowTail, puffy(0.06, 0.1)]} /><Glossy color="#e25a8c" /></mesh>
+      <mesh position={[0.06, 0, -0.1]}><extrudeGeometry args={[bowLoop, puffy(0.12, 0.22)]} /><Glossy color="#f47fa9" /></mesh>
+      <Ball at={[0.72, 0.03, 0.27]} size={0.34} color="#d9507f" stretch={[1.3, 0.28, 0.2]} turn={0.1} />
+    </group>)}
+    <Ball at={[0, 0.04, 0.2]} size={0.31} color="#e4638f" stretch={[0.9, 1.05, 0.85]} />
+  </group>;
+  if (kind === 'cherry') return <group>
+    <Ball at={[-0.5, -0.55, 0]} size={0.52} color="#d4274f" />
+    <Ball at={[0.55, -0.7, 0.1]} size={0.52} color="#c01d45" />
+    <Ball at={[-0.66, -0.36, 0.45]} size={0.09} color="#ffdbe4" />
+    <Ball at={[0.39, -0.51, 0.55]} size={0.09} color="#ffdbe4" />
+    {CHERRY_STEMS.map((path, i) => <Line key={i} path={path} size={0.055} color="#6f8f45" />)}
+    <Ball at={[0.55, 0.98, 0]} size={0.42} color="#86ad55" stretch={[1.15, 0.5, 0.18]} turn={-0.35} />
+  </group>;
+  return <group>
+    <Ball at={[0, 0, 0]} size={1.05} color="#ffd36e" />
+    {[-1, 1].map(side => <group key={side}>
+      <Ball at={[side * 0.39, 0.06, 0.9]} size={0.27} color="#4a2530" stretch={[1, 1.12, 0.6]} />
+      <Ball at={[side * 0.39 - 0.08, 0.17, 1.07]} size={0.085} color="#ffffff" />
+      <Ball at={[side * 0.39 + 0.08, -0.07, 1.07]} size={0.045} color="#ffffff" />
+      <Ball at={[side * 0.65, -0.34, 0.74]} size={0.17} color="#f79a9d" stretch={[1.2, 0.7, 0.45]} />
+    </group>)}
+    {BROWS.map((path, i) => <Line key={i} path={path} size={0.04} color="#8a4b32" />)}
+    <Line path={MOUTH} size={0.045} color="#8a4b32" />
+  </group>;
+}
+
+function CuteIcon3D({ kind }: { kind: CuteKind }) {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return <span aria-hidden="true" className="pointer-events-none ml-1 inline-block size-8 shrink-0 align-middle drop-shadow-[0_5px_5px_rgba(130,50,80,.28)]">
+    <Canvas camera={{ position: [0, 0, 5.4], fov: 30 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
+      <ambientLight intensity={0.55} />
+      <directionalLight position={[-3, 4, 5]} intensity={1.4} color="#fff6ee" />
+      {/* soft studio reflections drawn in code, they give the shine and depth */}
+      <Environment resolution={64}>
+        <mesh scale={30}><sphereGeometry args={[1, 16, 16]} /><meshBasicMaterial color="#e8c4d4" side={THREE.BackSide} /></mesh>
+        <Lightformer form="circle" intensity={4} color="#ffffff" position={[-3, 3, 4]} scale={2.2} target={[0, 0, 0]} />
+        <Lightformer form="rect" intensity={2} color="#ffd6ea" position={[4, 0, 2]} scale={[1, 4, 1]} target={[0, 0, 0]} />
+      </Environment>
+      <Float speed={still ? 0 : 2.2} rotationIntensity={still ? 0 : 0.5} floatIntensity={still ? 0 : 0.5} floatingRange={[-0.08, 0.08]}>
+        <group scale={0.92}><CuteShape kind={kind} /></group>
+      </Float>
+    </Canvas>
+  </span>;
+}
+
 export function DayPage() {
   const navigate = useNavigate(), [params] = useSearchParams(), date = readDate(params.get('date')), day = dateKey(date), today = dateKey(new Date()), month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [tasks, setTasks] = useState<Task[]>([]), [categories, setCategories] = useState<Category[]>([]), [entry, setEntry] = useState<Entry>(EMPTY), [notes, setNotes] = useState<Note[]>([]), [care, setCare] = useState<Care[]>([]), [starting, setStarting] = useState(0), [spent, setSpent] = useState(0), [dragId, setDragId] = useState<string | null>(null);
   const [sweetPhotos, setSweetPhotos] = useState<SweetPhoto[]>([]), [sweetFile, setSweetFile] = useState<File | null>(null), [sweetPreview, setSweetPreview] = useState(''), [sweetUploading, setSweetUploading] = useState(false);
   const sweetInput = useRef<HTMLInputElement>(null); const blobRoot = useRef<HTMLDivElement>(null), quoteCard = useRef<HTMLElement>(null), todoCard = useRef<HTMLElement>(null);
+  // read once when today's page opens, so the quote does not change while she is using the page
+  const [streakIsZero, setStreakIsZero] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc('get_current_streak', { client_today: today }).then(({ data, error: streakError }) => {
+      if (active && !streakError) setStreakIsZero(Number(data ?? 0) === 0);
+    });
+    return () => { active = false };
+  }, [today]);
   const entryRef = useRef<Entry>(EMPTY);
   const entrySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entryDayRef = useRef(day);
@@ -101,7 +217,7 @@ export function DayPage() {
     if (sweetInput.current) sweetInput.current.value = '';
     void load();
   }, [load, day]);
-  const quote = QUOTES[day.split('').reduce((n, c) => n + c.charCodeAt(0), 0) % QUOTES.length], left = Math.max(starting - spent, 0), money = starting ? Math.min(100, Math.round(spent / starting * 100)) : 0;
+  const quoteList = day === today && streakIsZero ? RESTART_QUOTES : QUOTES, quote = quoteList[day.split('').reduce((n, c) => n + c.charCodeAt(0), 0) % quoteList.length], left = Math.max(starting - spent, 0), money = starting ? Math.min(100, Math.round(spent / starting * 100)) : 0;
   const move = (n: number) => { const d = new Date(date); d.setDate(d.getDate() + n); navigate(`/day?date=${dateKey(d)}`) };
   async function persistEntry(snapshot: Entry, targetDay: string) {
     const { data: { user } } = await supabase.auth.getUser();
@@ -432,6 +548,8 @@ export function DayPage() {
       .month-shell .day-task{margin-bottom:0}
       /* bubble: no shine band, the hand moves again */
       .month-shell .sq-shine{display:none}
+      /* phones only: smaller, centred quote text (the bubble keeps its size) */
+      @media (max-width:639px){.month-shell .sq-text{font-size:clamp(.7rem,10.5cqw,1.5rem)!important;text-align:center;margin-left:auto;margin-right:auto}}
       ${THEME === 'gingham' ? `.month-shell .day-task{background:#fffdfc!important;box-shadow:0 4px 10px rgba(171,74,110,.16)!important}.month-shell .day-task-list>.day-task{height:calc(var(--sq-u,150px)*.255);min-height:0;flex-shrink:0;margin:0 0 calc(var(--sq-u,150px)*.028)!important;padding-top:0;padding-bottom:0}.month-shell .day-task-text{font-size:clamp(13px,calc(var(--sq-u,150px)*.11),20px)}` : ''}
       @keyframes dayBrainFloat{0%,100%{transform:translateY(5px)}50%{transform:translateY(-6px)}}
       @media (max-width:1023px){
@@ -509,7 +627,7 @@ export function DayPage() {
               <div ref={blobRoot} className="relative isolate mx-auto grid w-full max-w-[clamp(550px,90dvh,820px)] items-start grid-cols-[66%_minmax(0,1fr)] gap-x-[3%] gap-y-0"><section ref={quoteCard} className="day-quote wk-rise min-w-0 text-center col-start-2 row-start-1"><ScratchQuote quote={quote} day={day} theme={THEME} texture={ginghamTile} /></section><div className="contents"><section ref={todoCard} className={`day-todo relative min-w-0 order-1 col-start-1 row-start-1 min-h-[210px] px-3 pb-9 pt-5 flex min-h-[400px] flex-col max-sm:min-h-[440px] ${today !== day ? 'h-[calc(100dvh-250px)] sm:h-[calc(100dvh-234px)]' : 'h-[calc(100dvh-196px)] sm:h-[calc(100dvh-180px)]'}`}><h2 className={`${HAND} day-todo-title text-[clamp(1.4rem,7.4vw,1.8rem)] max-sm:text-[clamp(1.4rem,7.4vw,2.1rem)] !block text-center`}>Your to-do list</h2><div ref={listRef} className="day-task-list space-y-3 -mx-2 mt-1 overflow-y-auto overflow-x-hidden p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-34px),transparent)] min-h-0 flex-1">{tasks.length === 0 && <p className="rounded-xl border-2 border-dashed border-[#e3c4cc] p-6 text-center text-sm italic">Nothing waiting for you today ♡</p>}{tasks.map(t => <div key={t.id} ref={el => { if (el) rowRefs.current.set(t.id, el); else rowRefs.current.delete(t.id) }} onPointerDown={e => rowDown(e, t.id)} onPointerMove={rowMove} onPointerUp={rowEnd} onPointerCancel={rowEnd} className={`day-task flex w-full select-none items-center bg-[radial-gradient(circle_at_30%_22%,#fff_0%,#ffeaf2_55%,#ffd3e3_100%)] py-2 text-left transition min-h-[60px] gap-2 rounded-[28px] px-3 ${dragId === t.id ? 'relative z-10 cursor-grabbing shadow-[0_14px_28px_rgba(60,25,40,.30)]' : 'cursor-grab shadow-[5px_5px_12px_rgba(150,90,110,.28),-4px_-4px_10px_rgba(255,255,255,.95)]'}`} style={{ WebkitTouchCallout: 'none' }}><button onClick={() => void toggleTask(t)} aria-label={t.done ? 'Mark as not done' : 'Mark as done'} className={`grid shrink-0 place-items-center border-2 border-[#a43f72] text-[12px] font-bold leading-none text-white transition rounded-full size-6 ${t.done ? 'day-pop !border-[#b23a5c] bg-[#b23a5c]' : 'bg-transparent hover:bg-[#a43f72]/10'}`}>{t.done ? '✓' : ''}</button><span className={`day-task-text min-w-0 flex-1 break-words text-[17px] font-bold leading-snug transition text-[#a43f72] ${t.done ? 'line-through opacity-45' : ''}`}>{t.title}</span><span aria-hidden="true" className="shrink-0 select-none text-lg leading-none text-[#6a2a40]/70">⋯</span></div>)}</div></section><div className="day-mood-col order-2 min-w-0 col-start-2 row-start-1 mt-[176%]"><section className="day-mood-card relative"><div className="flex flex-col items-center gap-2 text-center"><div><h2 className={`${HAND} day-mood-title mt-1 text-[clamp(1.05rem,5vw,1.4rem)]`}>How is today?</h2></div><div className="hidden">{[1, 2, 3, 4, 5].map(n => <button key={n} onClick={() => void saveEntry({ energy: n })} aria-label={`Energy ${n}`} className={`day-energy grid size-8 place-items-center rounded-full border ${entry.energy === n ? 'border-[#c96f91] bg-[#f6c5c7]' : 'border-[#e3b8b7] bg-[#fff5ed]'}`}><span className={`day-bolt ${entry.energy && n <= entry.energy ? 'on' : ''} ${entry.energy === n ? 'pop' : ''}`} style={{ animationDelay: `${-n * 0.35}s` }}>⚡</span></button>)}</div></div><div className="day-mood-list mt-2 grid grid-cols-1 justify-items-center gap-2">{MOODS.map((m, i) => <button key={m.name} onClick={() => void saveEntry({ moods: entry.moods.includes(m.name) ? [] : [m.name] })} className={`day-mood border px-1 text-center flex h-[clamp(48px,7dvh,64px)] w-[78px] flex-col items-center justify-center rounded-[20px] py-0 ${entry.moods.includes(m.name) ? 'border-[#c96f91] bg-[#f6c5c7] shadow-sm' : 'border-[#e3b8b7] bg-[#fffaf5]'}`}><span className={`day-emoji mx-auto block w-fit text-[26px] leading-7 ${entry.moods.includes(m.name) ? 'on' : ''}`} style={{ animationDelay: `${-i * 0.5}s` }}>{m.icon}</span><span className="mt-0.5 block truncate text-[10px] font-bold">{m.name}</span></button>)}</div></section>{isDesktop && brainCard}</div></div><MergedBackdrop root={blobRoot} quote={quoteCard} todo={todoCard} /></div>
               <div className="day-lower mx-auto mt-5 grid w-full max-w-[clamp(550px,90dvh,820px)] grid-cols-1 gap-5">{!isDesktop && brainCard}{careCard}
                 <div className="day-money min-w-0"><MoneyTrackerCard date={day} cardBackground={todoBackground} /></div>
-                <section className={`day-close ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-center gap-3"><h2 className={`${HAND} mt-1 min-w-0 text-2xl`}>Before you close the day</h2><img src={dayJournalGirl} alt="" aria-hidden="true" draggable={false} className="h-32 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-36" /></div><div className="day-fields mt-4 grid gap-3 text-left sm:grid-cols-2">{([['win_text', "I'm proud that I… 🎀"], ['heavy_text', 'Honestly, I feel… 🥺'], ['gratitude_text', "I'm thankful for… 💗"]] as const).map(([k, label]) => <label key={k} className="block"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">{label}</span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">Sweetest moment 🍒</span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
+                <section className={`day-close ${PAPER} min-w-0 text-center`} style={CARD_BG}><div className="flex items-center justify-center gap-3"><h2 className={`${HAND} mt-1 min-w-0 text-2xl`}>Before you close the day</h2><img src={dayJournalGirl} alt="" aria-hidden="true" draggable={false} className="h-32 w-auto shrink-0 select-none object-contain drop-shadow-[0_4px_6px_rgba(120,50,70,.18)] sm:h-36" /></div><div className="day-fields mt-4 grid gap-3 text-left sm:grid-cols-2">{([['win_text', "I'm proud that I…", 'bow'], ['heavy_text', 'Honestly, I feel…', 'face'], ['gratitude_text', "I'm thankful for…", 'heart']] as const).map(([k, label, icon]) => <label key={k} className="block"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">{label}<CuteIcon3D kind={icon} /></span><textarea value={entry[k]} onChange={e => updateEntryField(k, e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 leading-7 outline-none" /></label>)}<div className="relative block"><div className="flex items-center justify-between gap-2"><span className="text-[20px] font-bold leading-snug text-[#7d3f55]">Sweetest moment<CuteIcon3D kind="cherry" /></span><button type="button" onClick={() => sweetInput.current?.click()} title="Add a memory photo" aria-label="Add a memory photo" className="grid size-8 shrink-0 place-items-center rounded-full border border-[#e2b9b4] bg-[#fff7f3] text-[#9b3342] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#fde8eb]"><Camera className="size-4" /></button></div><textarea value={entry.sweet_text} onChange={e => updateEntryField('sweet_text', e.target.value)} onBlur={flushEntrySave} rows={3} className="mt-1 w-full resize-none rounded-xl border border-[#cf93a2] bg-[repeating-linear-gradient(to_bottom,#fffaf5_0_27px,#d9a3b0_27px_28px)] p-3 pr-16 leading-7 outline-none" /><input ref={sweetInput} type="file" accept="image/*" onChange={chooseSweetPhoto} className="hidden" />{sweetPhotos.length > 0 && !sweetFile && <div className="absolute bottom-3 right-3 flex max-w-[152px] flex-row-reverse gap-1 overflow-x-auto rounded-xl bg-white/70 p-1 shadow-sm">{sweetPhotos.map(photo => <div key={photo.id} className="relative shrink-0"><img src={photo.imageUrl} alt="Sweet moment" className="size-11 rounded-lg border-2 border-white object-cover shadow" /><button type="button" onClick={() => void removeSweetPhoto(photo)} title="Remove photo" aria-label="Remove photo" className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-white text-red-700 shadow"><Trash2 className="size-3" /></button></div>)}</div>}{sweetFile && <div className="absolute bottom-3 right-3 flex items-end gap-1.5"><img src={sweetPreview} alt="Preview" className="size-12 rounded-xl border-2 border-white object-cover shadow-md" /><button type="button" onClick={() => void saveSweetPhoto()} disabled={sweetUploading} title="Save photo" aria-label="Save photo" className="grid size-8 place-items-center rounded-full bg-[#8f3342] text-white shadow-md disabled:opacity-50">{sweetUploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}</button><button type="button" onClick={() => { setSweetFile(null); setSweetPreview(''); if (sweetInput.current) sweetInput.current.value = ''; }} title="Cancel" aria-label="Cancel" className="grid size-8 place-items-center rounded-full bg-white text-[#8f3342] shadow-md"><X className="size-4" /></button></div>}</div></div></section></div></>}
           </ZoomBox></div>
         </section>
       </div>

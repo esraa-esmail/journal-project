@@ -267,7 +267,6 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
             <style>{`
                 .mj3{position:relative;margin:auto;width:min(${size}px,100%)}
                 .mj3-stage{position:relative;width:100%;aspect-ratio:5/6}
-                .mj3-empty{position:absolute;left:0;right:0;bottom:26%;text-align:center;color:#7c5f93;font:800 11px system-ui;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
                 .mj3-label{display:flex;width:fit-content;margin:0 auto;flex-direction:column;align-items:center}
                 .mj3-label b{font-size:13px}
                 .mj3-label span{font-size:8px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#9b6171}
@@ -277,7 +276,6 @@ export function MoneyJar3D({ remaining, available, currency, loading = false, si
                     <Canvas camera={{ position: [0, 1.2, 10], fov: 30 }} dpr={[1, 1.75]} gl={{ alpha: true, antialias: true }} style={{ background: 'transparent' }}>
                         <JarScene shown={shown} motion={motion} lidOpen={lidOpen} stagger={stagger} />
                     </Canvas>
-                    {!loading && available === 0 && <span className="mj3-empty">Start your jar</span>}
                 </div>
                 {compact && <div className="mj3-label"><b className={labelTone}>{formatMoney(Math.max(remaining, 0), currency)}</b><span className={isOverBudget ? 'text-[#c2415e]' : ''}>{isOverBudget ? `${formatMoney(Math.abs(remaining), currency)} over` : 'remaining'}</span></div>}
             </div>
