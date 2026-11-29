@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings, sendTestNotification } from '../lib/push';
 import type { AppointmentWhen, AwayAfter, NotificationPrefs, PushState } from '../lib/push';
@@ -35,6 +35,61 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (val
 function Chips<T extends string>({ options, value, onChange, label }: { options: [T, string][]; value: T; onChange: (value: T) => void; label: string }) {
     return <div role="radiogroup" aria-label={label} className="mt-2 flex flex-wrap gap-1.5">
         {options.map(([key, text]) => <button key={key} type="button" role="radio" aria-checked={value === key} onClick={() => onChange(key)} className={`h-7 rounded-full px-2.5 text-[11px] font-bold transition ${value === key ? 'bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-white shadow-[inset_0_2px_4px_rgba(255,255,255,.35),0_4px_8px_rgba(120,50,80,.3)]' : 'border border-[#ecd5db] bg-white/85 text-[#6b3a4c] hover:bg-white'}`}>{text}</button>)}
+    </div>;
+}
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+const MINUTE_STEPS = [0, 15, 30, 45]; // reminders are checked every 15 minutes, so these are the times that make sense
+
+function formatTime(value: string): string {
+    const [hour, minute] = value.split(':').map(Number);
+    return `${hour % 12 || 12}:${pad2(minute)} ${hour >= 12 ? 'PM' : 'AM'}`;
+}
+
+function PickerColumn({ items, selected, onPick, label }: { items: { key: string; text: string }[]; selected: string; onPick: (key: string) => void; label: string }) {
+    const box = useRef<HTMLDivElement>(null);
+    // when the list opens, scroll so the chosen value sits in the middle
+    useEffect(() => {
+        const list = box.current;
+        const current = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (list && current) list.scrollTop = current.offsetTop - list.clientHeight / 2 + current.clientHeight / 2;
+    }, []);
+    return <div ref={box} role="listbox" aria-label={label} className="relative h-36 w-16 overflow-y-auto overscroll-contain rounded-2xl bg-[#fbeff2] p-1 [scrollbar-width:thin]">
+        {items.map((item) => <button key={item.key} type="button" role="option" aria-selected={item.key === selected} onClick={() => onPick(item.key)} className={`mb-0.5 block h-8 w-full rounded-full text-sm font-bold transition ${item.key === selected ? 'bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-white shadow-[0_3px_6px_rgba(120,50,80,.3)]' : 'text-[#6b3a4c] hover:bg-white'}`}>{item.text}</button>)}
+    </div>;
+}
+
+/** A simple time chooser: tap it and a small panel opens with scrollable hour, minute and AM/PM lists. */
+function TimePicker({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+    const [open, setOpen] = useState(false);
+    const wrapper = useRef<HTMLDivElement>(null);
+    const [hour24, minute] = value.split(':').map(Number);
+    const hour12 = hour24 % 12 || 12;
+    const isPm = hour24 >= 12;
+    const minutes = MINUTE_STEPS.includes(minute) ? MINUTE_STEPS : [...MINUTE_STEPS, minute].sort((a, b) => a - b);
+
+    useEffect(() => {
+        if (!open) return;
+        const onDown = (event: PointerEvent) => { if (wrapper.current && !wrapper.current.contains(event.target as Node)) setOpen(false); };
+        document.addEventListener('pointerdown', onDown);
+        return () => document.removeEventListener('pointerdown', onDown);
+    }, [open]);
+
+    const set = (hour: number, minuteValue: number, pm: boolean) => onChange(`${pad2((hour % 12) + (pm ? 12 : 0))}:${pad2(minuteValue)}`);
+
+    return <div ref={wrapper} className="mt-2">
+        <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen((current) => !current)} className="flex h-10 w-44 max-w-full items-center justify-between rounded-full border border-[#ecd5db] bg-white px-4 text-sm font-bold text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus-visible:ring-2 focus-visible:ring-[#e6a0b8]/70">
+            <span>{formatTime(value)}</span>
+            <Clock className="size-4 text-[#8e44a8]" aria-hidden="true" />
+        </button>
+        {open && <div className="mt-2 w-fit max-w-full rounded-3xl border border-[#ecd5db] bg-white p-2 shadow-[0_10px_24px_rgba(150,60,90,.25)]">
+            <div className="flex gap-1.5">
+                <PickerColumn label="Hour" items={Array.from({ length: 12 }, (_, index) => ({ key: String(index + 1), text: String(index + 1) }))} selected={String(hour12)} onPick={(key) => set(Number(key), minute, isPm)} />
+                <PickerColumn label="Minutes" items={minutes.map((item) => ({ key: String(item), text: pad2(item) }))} selected={String(minute)} onPick={(key) => set(hour12, Number(key), isPm)} />
+                <PickerColumn label="AM or PM" items={[{ key: 'AM', text: 'AM' }, { key: 'PM', text: 'PM' }]} selected={isPm ? 'PM' : 'AM'} onPick={(key) => set(hour12, minute, key === 'PM')} />
+            </div>
+            <button type="button" onClick={() => setOpen(false)} className="mt-2 h-8 w-full rounded-full bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-xs font-bold text-white">Done</button>
+        </div>}
     </div>;
 }
 
@@ -143,7 +198,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                 .set-fade { animation: setFade .35s ease-out both; }
                 @media (prefers-reduced-motion: reduce) { .set-rise, .set-card, .set-fade { animation: none!important; } }
                 .set-card, .set-card *, .set-card *::before, .set-card *::after { box-sizing: border-box; }
-                .set-card { max-width: 100%; overflow-x: hidden; }
+                .set-card { overflow-x: hidden; }
                 .ms-pink { font-family: 'Chewy','Segoe Script',cursive; font-weight: 400; color: #b5527a; text-shadow: 0 2px 0 rgba(255,255,255,.9), 0 5px 10px rgba(181,82,122,.22); margin: 0; line-height: 1; }
                 .ms-light { color: #5a3441; text-shadow: 0 1px 0 rgba(255,255,255,.75); }
                 .ms-bubble { background: linear-gradient(180deg,#e8d6db 0%,#e3cbd3 55%,#df7aa0 100%); color: #4a2f38; border-radius: var(--blob, 28px);
@@ -161,7 +216,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                     aria-modal="true"
                     aria-labelledby="settings-title"
                     onPointerDown={(event) => event.stopPropagation()}
-                    className="set-card relative w-full max-w-[580px] rounded-[32px] border border-white/70 bg-[#fbe9ee] bg-cover bg-center bg-no-repeat p-5 text-[#5a3441] shadow-[0_24px_70px_rgba(40,15,25,.45)]"
+                    className="set-card relative w-full max-w-[580px] md:max-w-[820px] rounded-[32px] border border-white/70 bg-[#fbe9ee] bg-cover bg-center bg-no-repeat p-5 text-[#5a3441] shadow-[0_24px_70px_rgba(40,15,25,.45)]"
                     style={{ backgroundImage: `url(${modalBackdrop})`, fontFamily: "'Roboto', system-ui, sans-serif" }}
                 >
                     <button type="button" onClick={onClose} className="ms-orb ms-orb-red absolute right-4 top-4 z-20 size-10" aria-label="Close settings"><X className="size-5" /></button>
@@ -171,8 +226,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         <p className="ms-light m-0 mt-1.5 text-[13px] font-bold">Choose what you want to be reminded about, and when</p>
                     </header>
 
-                    <div className="mt-4 grid min-w-0 gap-3">
-                        <div className="ms-bubble set-rise min-w-0 px-4 py-3" style={{ '--blob': BLOBS[0], animationDelay: '250ms' } as CSSProperties}>
+                    <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-2">
+                        <div className="ms-bubble set-rise min-w-0 px-4 py-3 md:col-span-2" style={{ '--blob': BLOBS[0], animationDelay: '250ms' } as CSSProperties}>
                             <p className="m-0 break-words text-sm font-bold text-[#4a2f38]">Notifications on this device</p>
                             {pushState === null && <p className="m-0 mt-0.5 text-xs font-bold leading-4 text-[#7a5060]">Checking…</p>}
                             {pushState === 'off' && <>
@@ -193,27 +248,27 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                             {pushError && <p className="m-0 mt-2 break-words text-xs font-bold leading-4 text-[#b3261e]" role="alert">{pushError}</p>}
                         </div>
 
-                        <Bubble index={1} title="Appointments" description="A reminder about the appointments in your calendar." checked={prefs.appointments} onChange={(value) => update({ appointments: value })}>
+                        <Bubble index={1} title="Appointments" description="Get a notification about the appointments you add to your calendar, so nothing slips by. Pick when it should arrive." checked={prefs.appointments} onChange={(value) => update({ appointments: value })}>
                             <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me</p>
                             <Chips label="When to remind about appointments" options={APPOINTMENT_OPTIONS} value={prefs.appointmentWhen} onChange={(value) => update({ appointmentWhen: value })} />
                         </Bubble>
 
                         <Bubble index={2} title="Start and end of the month" description="Look back at your month when it ends, and plan the new one (with your money tracker) when it starts." checked={prefs.month} onChange={(value) => update({ month: value })} />
 
-                        <Bubble index={3} title="Come back reminder" description="A gentle nudge if you haven't opened your journal for a while." checked={prefs.away} onChange={(value) => update({ away: value })}>
+                        <Bubble index={3} title="Come back reminder" description="A gentle nudge if you haven't opened your journal for a while. Choose how long is too long." checked={prefs.away} onChange={(value) => update({ away: value })}>
                             <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">If I haven't visited for</p>
                             <Chips label="How long before the come back reminder" options={AWAY_OPTIONS} value={prefs.awayAfter} onChange={(value) => update({ awayAfter: value })} />
                         </Bubble>
 
-                        <Bubble index={4} title="Daily journal reminder" description="A nudge to write about your day, only if you haven't opened your journal yet today." checked={prefs.daily} onChange={(value) => update({ daily: value })}>
+                        <Bubble index={4} title="Daily journal reminder" description="Your evening check-in: a nudge before bed to open your journal, write about your day and see what's still waiting for you. It stays quiet if you already opened your journal today." checked={prefs.daily} onChange={(value) => update({ daily: value })}>
                             <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me at</p>
-                            <input type="time" value={prefs.dailyTime} onChange={(event) => update({ dailyTime: event.target.value || DEFAULT_PREFS.dailyTime })} aria-label="Time of the daily journal reminder" className="mt-2 h-10 w-44 max-w-full rounded-full border border-[#ecd5db] bg-white px-4 text-sm font-bold text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus:ring-2 focus:ring-[#e6a0b8]/70" />
+                            <TimePicker label="Time of the daily journal reminder" value={prefs.dailyTime} onChange={(value) => update({ dailyTime: value })} />
                         </Bubble>
 
-                        <div className="ms-bubble set-rise min-w-0 px-4 py-3" style={{ '--blob': BLOBS[0], animationDelay: `${250 + 5 * 120}ms` } as CSSProperties}>
+                        <div className="ms-bubble set-rise min-w-0 px-4 py-3 md:col-span-2" style={{ '--blob': BLOBS[0], animationDelay: `${250 + 5 * 120}ms` } as CSSProperties}>
                             <p className="m-0 break-words text-sm font-bold text-[#4a2f38]">Time of day</p>
-                            <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">When I'd like my reminders to arrive.</p>
-                            <input type="time" value={prefs.time} onChange={(event) => update({ time: event.target.value || DEFAULT_PREFS.time })} aria-label="Time of day for reminders" className="mt-2 h-10 w-44 max-w-full rounded-full border border-[#ecd5db] bg-white px-4 text-sm font-bold text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus:ring-2 focus:ring-[#e6a0b8]/70" />
+                            <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">The time your appointment (day before or that morning), start and end of the month, and come back reminders arrive. “1 hour before” always arrives an hour ahead, and the daily journal reminder has its own time above.</p>
+                            <TimePicker label="Time of day for reminders" value={prefs.time} onChange={(value) => update({ time: value })} />
                         </div>
                     </div>
                     {saveError && <p className="ms-light m-0 mt-3 text-center text-xs font-bold text-[#b3261e]" role="alert">{saveError}</p>}
