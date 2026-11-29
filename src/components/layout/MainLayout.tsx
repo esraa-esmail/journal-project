@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { touchLastSeen } from '../../lib/push';
 
 const PAGE_META: Record<string, { type: string; title: string }> = {
   '/month': { type: 'Month', title: 'Monthly planner' },
@@ -19,6 +20,14 @@ export function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [gateChecking, setGateChecking] = useState(true);
+
+  // remember when the app was last opened (for the "come back" reminder)
+  useEffect(() => {
+    void touchLastSeen();
+    const onVisible = () => { if (document.visibilityState === 'visible') void touchLastSeen(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
