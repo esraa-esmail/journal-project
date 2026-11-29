@@ -70,6 +70,10 @@ export async function enablePush(): Promise<void> {
         subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(VAPID_PUBLIC_KEY) });
     }
 
+    await saveSubscription(subscription);
+}
+
+async function saveSubscription(subscription: PushSubscription): Promise<void> {
     const json = subscription.toJSON();
     const p256dh = json.keys?.p256dh;
     const auth = json.keys?.auth;
@@ -82,6 +86,14 @@ export async function enablePush(): Promise<void> {
         p_user_agent: navigator.userAgent,
     });
     if (error) throw new Error(error.message);
+}
+
+/** Makes sure the server knows about this device (repairs it if the saved copy is missing). */
+export async function syncPushSubscription(): Promise<void> {
+    if (!pushSupported() || Notification.permission !== 'granted') return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription) await saveSubscription(subscription);
 }
 
 export async function disablePush(): Promise<void> {

@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
-import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings, sendTestNotification } from '../lib/push';
+import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings, sendTestNotification, syncPushSubscription } from '../lib/push';
 import type { AppointmentWhen, AwayAfter, NotificationPrefs, PushState } from '../lib/push';
 // same background picture as the Money Tracker and the "choose goals" window
 import modalBackdrop from './week-modal-bg.jpg';
@@ -74,7 +74,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
     useEffect(() => {
         let cancelled = false;
-        void getPushState().then((state) => { if (!cancelled) setPushState(state); });
+        void getPushState().then((state) => {
+            if (cancelled) return;
+            setPushState(state);
+            // if this device is already on, quietly make sure the server has it too
+            if (state === 'on') syncPushSubscription().catch((error) => { if (!cancelled) setPushError(error instanceof Error ? error.message : 'Could not save this device.'); });
+        });
         return () => { cancelled = true; };
     }, []);
 
@@ -83,6 +88,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         setTestState('sending');
         setPushError('');
         try {
+            await syncPushSubscription();
             await sendTestNotification();
             setTestState('sent');
         } catch (error) {
