@@ -24,7 +24,8 @@ type AppointmentRow = { id: string; title: string; appointment_date: string; app
 type MonthlyPlanRow = { id: string; plan_month: string; is_planned: boolean | null };
 type StoredFutureMessage = { id: string; text?: string; title?: string; openAt: string; createdAt?: string };
 
-const FUTURE_MESSAGES_KEY = 'year-future-messages';
+// messages still waiting to be uploaded, kept separately for each account
+const PENDING_KEY_PREFIX = 'pending-future-messages:';
 const LOCAL_READ_KEY = 'read-smart-notifications';
 
 function dateKey(date: Date) {
@@ -42,11 +43,63 @@ function readLocalKeys() {
 function writeLocalKeys(keys: Set<string>) {
     localStorage.setItem(LOCAL_READ_KEY, JSON.stringify([...keys]));
 }
-function readFutureMessages(): StoredFutureMessage[] {
+function readPending(userId: string): StoredFutureMessage[] {
     try {
-        const value = JSON.parse(localStorage.getItem(FUTURE_MESSAGES_KEY) ?? '[]');
+        const value = JSON.parse(localStorage.getItem(PENDING_KEY_PREFIX + userId) ?? '[]');
         return Array.isArray(value) ? value : [];
     } catch { return []; }
+}
+function writePending(userId: string, list: StoredFutureMessage[]) {
+    try { localStorage.setItem(PENDING_KEY_PREFIX + userId, JSON.stringify(list)); }
+    catch { /* storage unavailable */ }
+}
+async function uploadFutureMessage(userId: string, message: StoredFutureMessage) {
+    const { error } = await supabase.from('future_messages').insert({
+        id: message.id,
+        user_id: userId,
+        message_text: message.text ?? '',
+        open_at: new Date(`${message.openAt}T00:00:00`).toISOString(), // midnight where the user is
+        created_at: message.createdAt,
+    });
+    // 23505: this message is already in the table
+    if (error && error.code !== '23505') {
+        console.error('Failed to save future message:', error);
+        return false;
+    }
+    writePending(userId, readPending(userId).filter((item) => item.id !== message.id));
+    return true;
+}
+async function uploadPending(userId: string) {
+    for (const message of readPending(userId)) await uploadFutureMessage(userId, message);
+}
+async function loadFutureMessages(userId: string): Promise<StoredFutureMessage[] | null> {
+    await uploadPending(userId);
+    const { data, error } = await supabase.from('future_messages')
+        .select('id,message_text,open_at')
+        .eq('user_id', userId)
+        .is('opened_at', null)
+        .lte('open_at', new Date().toISOString());
+    if (error) {
+        console.error('Failed to load future messages:', error);
+        return null;
+    }
+    const saved = (data ?? []).map((row) => ({ id: row.id as string, text: row.message_text as string, openAt: dateKey(new Date(row.open_at)) }));
+    const waiting = readPending(userId).filter((item) => !saved.some((row) => row.id === item.id));
+    return [...saved, ...waiting];
+}
+export async function storeFutureMessage(letter: { id: string; text: string; openAt: string; createdAt: string }) {
+    try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        const userId = session.user.id;
+        // kept on the device first, so a lost connection or a closed tab cannot lose it
+        writePending(userId, [...readPending(userId), letter]);
+        await uploadFutureMessage(userId, letter);
+    } catch (error) {
+        console.error('Failed to save future message:', error);
+    } finally {
+        window.dispatchEvent(new Event('future-message-saved'));
+    }
 }
 function formatTime(time: string | null) {
     if (!time) return 'Appointment is due';
@@ -57,7 +110,7 @@ function formatTime(time: string | null) {
 export function useSmartNotifications() {
     const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
     const [monthlyPlan, setMonthlyPlan] = useState<MonthlyPlanRow | null>(null);
-    const [futureMessages, setFutureMessages] = useState<StoredFutureMessage[]>(() => readFutureMessages());
+    const [futureMessages, setFutureMessages] = useState<StoredFutureMessage[]>([]);
     const [readKeys, setReadKeys] = useState<Set<string>>(() => readLocalKeys());
     const [loading, setLoading] = useState(true);
     const [tick, setTick] = useState(0);
@@ -67,7 +120,6 @@ export function useSmartNotifications() {
     const refresh = useCallback(async () => {
         if (!loadedOnce.current) setLoading(true);
         setError('');
-        setFutureMessages(readFutureMessages());
 
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) {
@@ -75,6 +127,9 @@ export function useSmartNotifications() {
             setLoading(false);
             return;
         }
+
+        const loadedMessages = await loadFutureMessages(user.id);
+        if (loadedMessages) setFutureMessages(loadedMessages);
 
         const now = new Date();
         const today = dateKey(now);
@@ -124,14 +179,10 @@ export function useSmartNotifications() {
         };
     }, [refresh]);
     useEffect(() => {
-        const sync = () => setFutureMessages(readFutureMessages());
-        window.addEventListener('storage', sync);
+        const sync = () => void refresh();
         window.addEventListener('future-message-saved', sync);
-        return () => {
-            window.removeEventListener('storage', sync);
-            window.removeEventListener('future-message-saved', sync);
-        };
-    }, []);
+        return () => window.removeEventListener('future-message-saved', sync);
+    }, [refresh]);
 
     const notifications = useMemo(() => {
         const now = new Date();
@@ -221,6 +272,10 @@ export function useSmartNotifications() {
         writeLocalKeys(next);
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
+        if (notification.kind === 'future-message' && notification.sourceId) {
+            const { error: openError } = await supabase.rpc('open_future_message', { message_id: notification.sourceId });
+            if (openError) console.error('Failed to mark future message as opened:', openError);
+        }
         const { error: writeError } = await supabase.from('user_notification_reads').upsert({
             user_id: user.id,
             notification_key: notification.id,

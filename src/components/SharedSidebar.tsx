@@ -8,7 +8,7 @@ import { MonthCalendar } from './MonthCalendar';
 import { MonthMoneySetup } from './MonthMoneySetup';
 import { MonthlyOverviewButton } from '../pages/MonthlyOverviewPage';
 import { SettingsModal } from '../pages/SettingsPage';
-import { FutureMessageModal, useSmartNotifications, type FlyFrom, type SmartNotification } from '../components/NotificationsPage';
+import { FutureMessageModal, useSmartNotifications, storeFutureMessage, type FlyFrom, type SmartNotification } from '../components/NotificationsPage';
 import { supabase } from '../lib/supabase';
 import letterBox from './letter-box.png';
 import { JournalSwitcher } from './JournalSwitcher';
@@ -69,7 +69,6 @@ const NAV_ITEMS: NavItem[] = [
 
 type MonthPanel = 'month-calendar' | 'monthly-overview' | 'money-tracker';
 
-const FUTURE_MESSAGES_KEY = 'year-future-messages';
 // Highest possible z-index: the menu (and its dim backdrop) must sit above every button on the page, e.g. "Continue" and "+ Add".
 const Z_BACKDROP = 2147483646;
 const Z_SIDEBAR = 2147483647;
@@ -169,13 +168,7 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
 
     const saveFutureMessage = (letter: FutureLetter) => {
         peekMenu(6000); // the menu comes out so the letter can fly into "Future Messages"
-        try {
-            const stored = JSON.parse(localStorage.getItem(FUTURE_MESSAGES_KEY) ?? '[]');
-            const list = Array.isArray(stored) ? stored : [];
-            list.push(letter);
-            localStorage.setItem(FUTURE_MESSAGES_KEY, JSON.stringify(list));
-            window.dispatchEvent(new Event('future-message-saved'));
-        } catch { /* storage unavailable */ }
+        void storeFutureMessage(letter); // saved in the background, so the animation never waits
     };
 
     useEffect(() => {
