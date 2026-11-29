@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Clock, X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
-import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings, sendTestNotification } from '../lib/push';
+import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings } from '../lib/push';
 import type { AppointmentWhen, AwayAfter, NotificationPrefs, PushState } from '../lib/push';
 // same background picture as the Money Tracker and the "choose goals" window
 import modalBackdrop from './week-modal-bg.jpg';
@@ -27,14 +27,15 @@ function loadPrefs(): Prefs {
 }
 
 function Switch({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
-    return <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={`relative h-7 w-12 shrink-0 rounded-full shadow-[inset_0_2px_4px_rgba(0,0,0,.15),0_3px_6px_rgba(120,50,80,.25)] transition-colors duration-200 ${checked ? 'bg-gradient-to-b from-[#7fcaa8] to-[#3d8f73]' : 'bg-[#f3e6ea]'}`}>
-        <span className={`absolute left-0.5 top-0.5 size-6 rounded-full bg-white shadow-[0_2px_6px_rgba(60,25,40,.35)] transition-transform duration-200 ${checked ? 'translate-x-5' : ''}`} />
+    return <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={`relative shrink-0 rounded-full h-6 w-10 shadow-[inset_0_2px_4px_rgba(0,0,0,.15),0_3px_6px_rgba(120,50,80,.25)] transition-colors duration-200 ${checked ? 'bg-gradient-to-b from-[#7fcaa8] to-[#3d8f73]' : 'bg-[#f3e6ea]'}`}>
+        <span className={`absolute left-0.5 top-0.5 rounded-full bg-white shadow-[0_2px_6px_rgba(60,25,40,.35)] transition-transform duration-200 size-5 ${checked ? 'translate-x-4' : ''}`} />
     </button>;
 }
 
 function Chips<T extends string>({ options, value, onChange, label }: { options: [T, string][]; value: T; onChange: (value: T) => void; label: string }) {
-    return <div role="radiogroup" aria-label={label} className="mt-2 flex flex-wrap gap-1.5">
-        {options.map(([key, text]) => <button key={key} type="button" role="radio" aria-checked={value === key} onClick={() => onChange(key)} className={`h-7 rounded-full px-2.5 text-[11px] font-bold transition ${value === key ? 'bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-white shadow-[inset_0_2px_4px_rgba(255,255,255,.35),0_4px_8px_rgba(120,50,80,.3)]' : 'border border-[#ecd5db] bg-white/85 text-[#6b3a4c] hover:bg-white'}`}>{text}</button>)}
+    // every choice is the same size and sits in one even row, so all the choice groups look alike
+    return <div role="radiogroup" aria-label={label} className="mt-1.5 grid grid-flow-col auto-cols-fr items-stretch gap-1.5">
+        {options.map(([key, text]) => <button key={key} type="button" role="radio" aria-checked={value === key} onClick={() => onChange(key)} className={`flex min-h-6 items-center justify-center rounded-full px-1 py-1 text-center text-[10px]! font-bold leading-3! transition ${value === key ? 'bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-white shadow-[inset_0_2px_4px_rgba(255,255,255,.35),0_4px_8px_rgba(120,50,80,.3)]' : 'border border-[#ecd5db] bg-white/85 text-[#6b3a4c] hover:bg-white'}`}>{text}</button>)}
     </div>;
 }
 
@@ -54,8 +55,8 @@ function PickerColumn({ items, selected, onPick, label }: { items: { key: string
         const current = list?.querySelector<HTMLElement>('[aria-selected="true"]');
         if (list && current) list.scrollTop = current.offsetTop - list.clientHeight / 2 + current.clientHeight / 2;
     }, []);
-    return <div ref={box} role="listbox" aria-label={label} className="relative h-36 w-16 overflow-y-auto overscroll-contain rounded-2xl bg-[#fbeff2] p-1 [scrollbar-width:thin]">
-        {items.map((item) => <button key={item.key} type="button" role="option" aria-selected={item.key === selected} onClick={() => onPick(item.key)} className={`mb-0.5 block h-8 w-full rounded-full text-sm font-bold transition ${item.key === selected ? 'bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-white shadow-[0_3px_6px_rgba(120,50,80,.3)]' : 'text-[#6b3a4c] hover:bg-white'}`}>{item.text}</button>)}
+    return <div ref={box} role="listbox" aria-label={label} className="relative overflow-y-auto h-28 w-14 overscroll-contain rounded-2xl bg-[#fbeff2] p-1 [scrollbar-width:thin]">
+        {items.map((item) => <button key={item.key} type="button" role="option" aria-selected={item.key === selected} onClick={() => onPick(item.key)} className={`mb-0.5 block w-full rounded-full font-bold transition h-7 text-xs! ${item.key === selected ? 'bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-white shadow-[0_3px_6px_rgba(120,50,80,.3)]' : 'text-[#6b3a4c] hover:bg-white'}`}>{item.text}</button>)}
     </div>;
 }
 
@@ -77,32 +78,32 @@ function TimePicker({ value, onChange, label }: { value: string; onChange: (valu
 
     const set = (hour: number, minuteValue: number, pm: boolean) => onChange(`${pad2((hour % 12) + (pm ? 12 : 0))}:${pad2(minuteValue)}`);
 
-    return <div ref={wrapper} className="mt-2">
-        <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen((current) => !current)} className="flex h-10 w-44 max-w-full items-center justify-between rounded-full border border-[#ecd5db] bg-white px-4 text-sm font-bold text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus-visible:ring-2 focus-visible:ring-[#e6a0b8]/70">
+    return <div ref={wrapper} className="relative mt-1.5">
+        <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen((current) => !current)} className="flex max-w-full items-center justify-between rounded-full border border-[#ecd5db] bg-white font-bold h-8 w-36 px-3 text-xs! text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus-visible:ring-2 focus-visible:ring-[#e6a0b8]/70">
             <span>{formatTime(value)}</span>
             <Clock className="size-4 text-[#8e44a8]" aria-hidden="true" />
         </button>
-        {open && <div className="mt-2 w-fit max-w-full rounded-3xl border border-[#ecd5db] bg-white p-2 shadow-[0_10px_24px_rgba(150,60,90,.25)]">
+        {open && <div className="absolute bottom-full left-0 z-40 mb-1.5 w-fit max-w-full rounded-3xl border border-[#ecd5db] bg-white p-2 shadow-[0_10px_24px_rgba(150,60,90,.25)]">
             <div className="flex gap-1.5">
                 <PickerColumn label="Hour" items={Array.from({ length: 12 }, (_, index) => ({ key: String(index + 1), text: String(index + 1) }))} selected={String(hour12)} onPick={(key) => set(Number(key), minute, isPm)} />
                 <PickerColumn label="Minutes" items={minutes.map((item) => ({ key: String(item), text: pad2(item) }))} selected={String(minute)} onPick={(key) => set(hour12, Number(key), isPm)} />
                 <PickerColumn label="AM or PM" items={[{ key: 'AM', text: 'AM' }, { key: 'PM', text: 'PM' }]} selected={isPm ? 'PM' : 'AM'} onPick={(key) => set(hour12, minute, key === 'PM')} />
             </div>
-            <button type="button" onClick={() => setOpen(false)} className="mt-2 h-8 w-full rounded-full bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-xs font-bold text-white">Done</button>
+            <button type="button" onClick={() => setOpen(false)} className="mt-2 h-8 w-full rounded-full bg-gradient-to-b from-[#c79be0] to-[#8e44a8] text-xs! font-bold text-white">Done</button>
         </div>}
     </div>;
 }
 
 function Bubble({ index, title, description, checked, onChange, children }: { index: number; title: string; description: string; checked: boolean; onChange: (value: boolean) => void; children?: ReactNode }) {
-    return <div className="ms-bubble set-rise min-w-0 px-4 py-3" style={{ '--blob': BLOBS[index % BLOBS.length], animationDelay: `${250 + index * 120}ms` } as CSSProperties}>
-        <div className="flex items-center gap-3">
+    return <div className="ms-bubble set-rise flex min-w-0 flex-col px-3.5 py-2.5" style={{ '--blob': BLOBS[index % BLOBS.length], animationDelay: `${250 + index * 120}ms` } as CSSProperties}>
+        <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
-                <p className="m-0 break-words text-sm font-bold text-[#4a2f38]">{title}</p>
-                <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">{description}</p>
+                <p className="m-0 break-words font-bold text-[#4a2f38] text-[13px]!">{title}</p>
+                <p className="m-0 mt-0.5 break-words font-bold text-[#7a5060] text-[11px]! leading-[14px]!">{description}</p>
             </div>
             <Switch checked={checked} onChange={onChange} label={title} />
         </div>
-        {checked && children}
+        {checked && <div className="mt-auto">{children}</div>}
     </div>;
 }
 
@@ -115,7 +116,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     const [pushState, setPushState] = useState<PushState | null>(null);
     const [pushBusy, setPushBusy] = useState(false);
     const [pushError, setPushError] = useState('');
-    const [testState, setTestState] = useState<'idle' | 'sending' | 'sent'>('idle');
 
     // the choices live in Supabase; what is on this device is only a quick first look
     useEffect(() => {
@@ -132,19 +132,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         void getPushState().then((state) => { if (!cancelled) setPushState(state); });
         return () => { cancelled = true; };
     }, []);
-
-    const sendTest = async () => {
-        if (testState === 'sending') return;
-        setTestState('sending');
-        setPushError('');
-        try {
-            await sendTestNotification();
-            setTestState('sent');
-        } catch (error) {
-            setPushError(error instanceof Error ? error.message : 'Something went wrong. Please try again.');
-            setTestState('idle');
-        }
-    };
 
     const togglePush = async () => {
         if (pushBusy) return;
@@ -198,7 +185,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                 .set-fade { animation: setFade .35s ease-out both; }
                 @media (prefers-reduced-motion: reduce) { .set-rise, .set-card, .set-fade { animation: none!important; } }
                 .set-card, .set-card *, .set-card *::before, .set-card *::after { box-sizing: border-box; }
-                .set-card { overflow-x: hidden; }
+                .set-card { overflow-x: clip; }
                 .ms-pink { font-family: 'Chewy','Segoe Script',cursive; font-weight: 400; color: #b5527a; text-shadow: 0 2px 0 rgba(255,255,255,.9), 0 5px 10px rgba(181,82,122,.22); margin: 0; line-height: 1; }
                 .ms-light { color: #5a3441; text-shadow: 0 1px 0 rgba(255,255,255,.75); }
                 .ms-bubble { background: linear-gradient(180deg,#e8d6db 0%,#e3cbd3 55%,#df7aa0 100%); color: #4a2f38; border-radius: var(--blob, 28px);
@@ -210,68 +197,69 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                 .ms-orb-purple { background: linear-gradient(180deg,#c79be0,#8e44a8); }
                 .ms-orb:disabled { opacity: .55; cursor: default; transform: none; }
             `}</style>
-            <div className="relative flex min-h-full items-center justify-center px-4 py-10">
+            <div className="relative flex min-h-full items-center justify-center px-4 py-6">
                 <div
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="settings-title"
                     onPointerDown={(event) => event.stopPropagation()}
-                    className="set-card relative w-full max-w-[580px] md:max-w-[820px] rounded-[32px] border border-white/70 bg-[#fbe9ee] bg-cover bg-center bg-no-repeat p-5 text-[#5a3441] shadow-[0_24px_70px_rgba(40,15,25,.45)]"
+                    className="set-card relative w-full max-w-[580px] md:max-w-[820px] rounded-[32px] border border-white/70 bg-[#fbe9ee] bg-cover bg-center bg-no-repeat text-[#5a3441] p-4 shadow-[0_24px_70px_rgba(40,15,25,.45)]"
                     style={{ backgroundImage: `url(${modalBackdrop})`, fontFamily: "'Roboto', system-ui, sans-serif" }}
                 >
-                    <button type="button" onClick={onClose} className="ms-orb ms-orb-red absolute right-4 top-4 z-20 size-10" aria-label="Close settings"><X className="size-5" /></button>
+                    <button type="button" onClick={onClose} className="ms-orb ms-orb-red absolute right-4 top-4 z-20 size-8" aria-label="Close settings"><X className="size-5" /></button>
 
-                    <header className="set-rise pr-12" style={{ animationDelay: '120ms' }}>
-                        <h2 id="settings-title" className="ms-pink text-[clamp(1.7rem,7vw,2.4rem)]">Settings</h2>
-                        <p className="ms-light m-0 mt-1.5 text-[13px] font-bold">Choose what you want to be reminded about, and when</p>
-                    </header>
+                    <div className="set-rise pr-12" style={{ animationDelay: '120ms' }}>
+                        <h2 id="settings-title" className="ms-pink text-[1.6rem]!">Settings</h2>
+                        <p className="ms-light m-0 font-bold mt-1 text-xs!">Choose which reminders you want, and when.</p>
+                    </div>
 
-                    <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-2">
-                        <div className="ms-bubble set-rise min-w-0 px-4 py-3 md:col-span-2" style={{ '--blob': BLOBS[0], animationDelay: '250ms' } as CSSProperties}>
-                            <p className="m-0 break-words text-sm font-bold text-[#4a2f38]">Notifications on this device</p>
-                            {pushState === null && <p className="m-0 mt-0.5 text-xs font-bold leading-4 text-[#7a5060]">Checking…</p>}
+                    <div className="mt-3 grid min-w-0 gap-2.5 md:grid-cols-3">
+                        <div className="ms-bubble set-rise min-w-0 px-3.5 py-2.5" style={{ '--blob': BLOBS[0], animationDelay: '250ms' } as CSSProperties}>
+                            <p className="m-0 break-words font-bold text-[#4a2f38] text-[13px]!">Notifications</p>
+                            {pushState === null && <p className="m-0 mt-0.5 text-xs! font-bold leading-4! text-[#7a5060]">Checking…</p>}
                             {pushState === 'off' && <>
-                                <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">Turn them on so your reminders can reach you, even when the app is closed.</p>
-                                <button type="button" onClick={() => void togglePush()} disabled={pushBusy} className="ms-orb ms-orb-purple mt-2 h-9 px-4 text-xs font-bold">{pushBusy ? 'Turning on…' : 'Turn on notifications'}</button>
+                                <p className="m-0 mt-0.5 break-words font-bold text-[#7a5060] text-[11px]! leading-[14px]!">Turn this on to get reminders on this device, even when the app is closed.</p>
+                                <button type="button" onClick={() => void togglePush()} disabled={pushBusy} className="ms-orb ms-orb-purple mt-2 px-4 font-bold h-7 text-[11px]!">{pushBusy ? 'Turning on…' : 'Turn on notifications'}</button>
                             </>}
                             {pushState === 'on' && <>
-                                <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#2f7a52]">Notifications are on for this device ✓</p>
+                                <p className="m-0 mt-0.5 break-words text-xs! font-bold leading-4! text-[#2f7a52]">Notifications are on ✓</p>
                                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                                    <button type="button" onClick={() => void sendTest()} disabled={testState === 'sending'} className="ms-orb ms-orb-purple h-8 px-3.5 text-[11px] font-bold">{testState === 'sending' ? 'Sending…' : 'Send a test'}</button>
-                                    <button type="button" onClick={() => void togglePush()} disabled={pushBusy} className="h-8 rounded-full border border-[#ecd5db] bg-white/85 px-3 text-[11px] font-bold text-[#6b3a4c] hover:bg-white disabled:opacity-60">{pushBusy ? 'Turning off…' : 'Turn off'}</button>
+                                    <button type="button" onClick={() => void togglePush()} disabled={pushBusy} className=" rounded-full border border-[#ecd5db] bg-white/85 px-3 text-[11px]! font-bold text-[#6b3a4c] hover:bg-white disabled:opacity-60 h-7">{pushBusy ? 'Turning off…' : 'Turn off'}</button>
                                 </div>
-                                {testState === 'sent' && <p className="m-0 mt-2 break-words text-xs font-bold leading-4 text-[#2f7a52]">Sent! It should show up in a moment.</p>}
                             </>}
-                            {pushState === 'denied' && <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">Notifications are blocked for this app. Allow them in your phone or browser settings, then come back here.</p>}
-                            {pushState === 'ios-install' && <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">On iPhone, first add this app to your Home Screen: tap the Share button, then “Add to Home Screen”. Open it from there and come back to this page.</p>}
-                            {pushState === 'unsupported' && <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">This browser can’t show notifications.</p>}
-                            {pushError && <p className="m-0 mt-2 break-words text-xs font-bold leading-4 text-[#b3261e]" role="alert">{pushError}</p>}
+                            {pushState === 'denied' && <p className="m-0 mt-0.5 break-words font-bold text-[#7a5060] text-[11px]! leading-[14px]!">Notifications are blocked. Please allow them in your browser or phone settings, then come back here.</p>}
+                            {pushState === 'ios-install' && <p className="m-0 mt-0.5 break-words font-bold text-[#7a5060] text-[11px]! leading-[14px]!">On iPhone: tap the Share button, then “Add to Home Screen”. Open the app from your Home Screen, then come back here.</p>}
+                            {pushState === 'unsupported' && <p className="m-0 mt-0.5 break-words font-bold text-[#7a5060] text-[11px]! leading-[14px]!">This browser can’t show notifications. Try another browser.</p>}
+                            {pushError && <p className="m-0 mt-2 break-words text-xs! font-bold leading-4! text-[#b3261e]" role="alert">{pushError}</p>}
                         </div>
 
-                        <Bubble index={1} title="Appointments" description="Get a notification about the appointments you add to your calendar, so nothing slips by. Pick when it should arrive." checked={prefs.appointments} onChange={(value) => update({ appointments: value })}>
-                            <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me</p>
+                        <Bubble index={1} title="Appointments" description="Get a reminder about the appointments you added to your calendar." checked={prefs.appointments} onChange={(value) => update({ appointments: value })}>
+                            <p className="m-0 text-[10px]! mt-2 font-bold uppercase tracking-wide text-[#8c5b6a]">When should we remind you?</p>
                             <Chips label="When to remind about appointments" options={APPOINTMENT_OPTIONS} value={prefs.appointmentWhen} onChange={(value) => update({ appointmentWhen: value })} />
                         </Bubble>
 
-                        <Bubble index={2} title="Start and end of the month" description="Look back at your month when it ends, and plan the new one (with your money tracker) when it starts." checked={prefs.month} onChange={(value) => update({ month: value })} />
+                        <Bubble index={2} title="Month start and end" description="Last day of the month: see how your month went. First day: plan the new month." checked={prefs.month} onChange={(value) => update({ month: value })} />
 
-                        <Bubble index={3} title="Come back reminder" description="A gentle nudge if you haven't opened your journal for a while. Choose how long is too long." checked={prefs.away} onChange={(value) => update({ away: value })}>
-                            <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">If I haven't visited for</p>
+                        <Bubble index={3} title="Come back reminder" description="Get a reminder if you haven't opened the app for some days." checked={prefs.away} onChange={(value) => update({ away: value })}>
+                            <p className="m-0 text-[10px]! mt-2 font-bold uppercase tracking-wide text-[#8c5b6a]">If I haven't opened the app for</p>
                             <Chips label="How long before the come back reminder" options={AWAY_OPTIONS} value={prefs.awayAfter} onChange={(value) => update({ awayAfter: value })} />
                         </Bubble>
 
-                        <Bubble index={4} title="Daily journal reminder" description="Your evening check-in: a nudge before bed to open your journal, write about your day and see what's still waiting for you. It stays quiet if you already opened your journal today." checked={prefs.daily} onChange={(value) => update({ daily: value })}>
-                            <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me at</p>
+                        <Bubble index={4} title="Daily reminder" description="Get a reminder every evening to write in your journal. You won't get it if you already opened the app today." checked={prefs.daily} onChange={(value) => update({ daily: value })}>
+                            <p className="m-0 text-[10px]! mt-2 font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me at</p>
                             <TimePicker label="Time of the daily journal reminder" value={prefs.dailyTime} onChange={(value) => update({ dailyTime: value })} />
                         </Bubble>
 
-                        <div className="ms-bubble set-rise min-w-0 px-4 py-3 md:col-span-2" style={{ '--blob': BLOBS[0], animationDelay: `${250 + 5 * 120}ms` } as CSSProperties}>
-                            <p className="m-0 break-words text-sm font-bold text-[#4a2f38]">Time of day</p>
-                            <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">The time your appointment (day before or that morning), start and end of the month, and come back reminders arrive. “1 hour before” always arrives an hour ahead, and the daily journal reminder has its own time above.</p>
-                            <TimePicker label="Time of day for reminders" value={prefs.time} onChange={(value) => update({ time: value })} />
+                        <div className="ms-bubble set-rise flex min-w-0 flex-col px-3.5 py-2.5" style={{ '--blob': BLOBS[0], animationDelay: `${250 + 5 * 120}ms` } as CSSProperties}>
+                            <p className="m-0 break-words font-bold text-[#4a2f38] text-[13px]!">Reminder time</p>
+                            <p className="m-0 mt-0.5 break-words font-bold text-[#7a5060] text-[11px]! leading-[14px]!">Appointment, month and come back reminders will arrive at this time.</p>
+                            <div className="mt-auto">
+                                <p className="m-0 text-[10px]! mt-2 font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me at</p>
+                                <TimePicker label="Time of day for reminders" value={prefs.time} onChange={(value) => update({ time: value })} />
+                            </div>
                         </div>
                     </div>
-                    {saveError && <p className="ms-light m-0 mt-3 text-center text-xs font-bold text-[#b3261e]" role="alert">{saveError}</p>}
+                    {saveError && <p className="ms-light m-0 mt-3 text-center text-xs! font-bold text-[#b3261e]" role="alert">{saveError}</p>}
                 </div>
             </div>
         </div>,

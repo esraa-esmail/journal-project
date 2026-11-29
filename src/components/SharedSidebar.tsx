@@ -78,7 +78,7 @@ const Z_SIDEBAR = 2147483647;
 // and looks the same on every page. Tall screens get the original sizes.
 const ASIDE_STYLE: CSSProperties = { padding: 'clamp(.5rem,2.2dvh,1.25rem) 1rem', scrollbarWidth: 'none' };
 const LOGO_STYLE: CSSProperties = { width: 'clamp(2.25rem,5.5dvh,3rem)', height: 'clamp(2.25rem,5.5dvh,3rem)' };
-const NAV_STYLE: CSSProperties = { marginTop: 'clamp(.5rem,3.2dvh,2.75rem)', display: 'flex', flexDirection: 'column', gap: 'clamp(.2rem,1.1dvh,.75rem)' };
+const NAV_STYLE: CSSProperties = { marginTop: '.25rem', display: 'flex', flexDirection: 'column', gap: 'clamp(.1rem,.45dvh,.75rem)' };
 const ITEM_STYLE: CSSProperties = { padding: 'clamp(.2rem,.9dvh,.6875rem) .75rem', fontSize: 'clamp(.8rem,1.9dvh,1rem)' };
 const ICON_STYLE: CSSProperties = { width: 'clamp(1.75rem,4.6dvh,2.5rem)', height: 'clamp(1.75rem,4.6dvh,2.5rem)' };
 
