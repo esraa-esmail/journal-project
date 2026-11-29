@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
-import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings, sendTestNotification, syncPushSubscription } from '../lib/push';
+import { DEFAULT_PREFS, disablePush, enablePush, getPushState, loadRemoteSettings, saveRemoteSettings, sendTestNotification } from '../lib/push';
 import type { AppointmentWhen, AwayAfter, NotificationPrefs, PushState } from '../lib/push';
 // same background picture as the Money Tracker and the "choose goals" window
 import modalBackdrop from './week-modal-bg.jpg';
@@ -74,12 +74,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
     useEffect(() => {
         let cancelled = false;
-        void getPushState().then((state) => {
-            if (cancelled) return;
-            setPushState(state);
-            // if this device is already on, quietly make sure the server has it too
-            if (state === 'on') syncPushSubscription().catch((error) => { if (!cancelled) setPushError(error instanceof Error ? error.message : 'Could not save this device.'); });
-        });
+        void getPushState().then((state) => { if (!cancelled) setPushState(state); });
         return () => { cancelled = true; };
     }, []);
 
@@ -88,7 +83,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         setTestState('sending');
         setPushError('');
         try {
-            await syncPushSubscription();
             await sendTestNotification();
             setTestState('sent');
         } catch (error) {
@@ -139,7 +133,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
     return createPortal(
         // see-through dimmed, blurred layer over the page below; pressing anywhere outside the card closes it. No visible scrollbar, never scrolls sideways.
-        <div className="set-fade fixed inset-0 z-[2147483647] overflow-y-auto overflow-x-hidden overscroll-contain bg-[#3a222c]/50 backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onPointerDown={onClose}>
+        <div className="set-fade fixed inset-0 z-[300] overflow-y-auto overflow-x-hidden overscroll-contain bg-[#3a222c]/50 backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onPointerDown={onClose}>
             <style>{`
                 @keyframes setRise { 0% { opacity: 0; transform: translateY(28px) scale(.92); } 100% { opacity: 1; transform: none; } }
                 @keyframes setCard { 0% { opacity: 0; transform: translateY(40px) scale(.94); } 100% { opacity: 1; transform: none; } }
@@ -149,7 +143,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                 .set-fade { animation: setFade .35s ease-out both; }
                 @media (prefers-reduced-motion: reduce) { .set-rise, .set-card, .set-fade { animation: none!important; } }
                 .set-card, .set-card *, .set-card *::before, .set-card *::after { box-sizing: border-box; }
-                .set-card { overflow-x: hidden; }
+                .set-card { max-width: 100%; overflow-x: hidden; }
                 .ms-pink { font-family: 'Chewy','Segoe Script',cursive; font-weight: 400; color: #b5527a; text-shadow: 0 2px 0 rgba(255,255,255,.9), 0 5px 10px rgba(181,82,122,.22); margin: 0; line-height: 1; }
                 .ms-light { color: #5a3441; text-shadow: 0 1px 0 rgba(255,255,255,.75); }
                 .ms-bubble { background: linear-gradient(180deg,#e8d6db 0%,#e3cbd3 55%,#df7aa0 100%); color: #4a2f38; border-radius: var(--blob, 28px);
@@ -172,10 +166,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                 >
                     <button type="button" onClick={onClose} className="ms-orb ms-orb-red absolute right-4 top-4 z-20 size-10" aria-label="Close settings"><X className="size-5" /></button>
 
-                    <div className="set-rise pr-12" style={{ animationDelay: '120ms' }}>
+                    <header className="set-rise pr-12" style={{ animationDelay: '120ms' }}>
                         <h2 id="settings-title" className="ms-pink text-[clamp(1.7rem,7vw,2.4rem)]">Settings</h2>
                         <p className="ms-light m-0 mt-1.5 text-[13px] font-bold">Choose what you want to be reminded about, and when</p>
-                    </div>
+                    </header>
 
                     <div className="mt-4 grid min-w-0 gap-3">
                         <div className="ms-bubble set-rise min-w-0 px-4 py-3" style={{ '--blob': BLOBS[0], animationDelay: '250ms' } as CSSProperties}>
@@ -211,7 +205,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                             <Chips label="How long before the come back reminder" options={AWAY_OPTIONS} value={prefs.awayAfter} onChange={(value) => update({ awayAfter: value })} />
                         </Bubble>
 
-                        <div className="ms-bubble set-rise min-w-0 px-4 py-3" style={{ '--blob': BLOBS[0], animationDelay: `${250 + 4 * 120}ms` } as CSSProperties}>
+                        <Bubble index={4} title="Daily journal reminder" description="A nudge to write about your day, only if you haven't opened your journal yet today." checked={prefs.daily} onChange={(value) => update({ daily: value })}>
+                            <p className="m-0 mt-3 text-[10px] font-bold uppercase tracking-wide text-[#8c5b6a]">Remind me at</p>
+                            <input type="time" value={prefs.dailyTime} onChange={(event) => update({ dailyTime: event.target.value || DEFAULT_PREFS.dailyTime })} aria-label="Time of the daily journal reminder" className="mt-2 h-10 w-44 max-w-full rounded-full border border-[#ecd5db] bg-white px-4 text-sm font-bold text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus:ring-2 focus:ring-[#e6a0b8]/70" />
+                        </Bubble>
+
+                        <div className="ms-bubble set-rise min-w-0 px-4 py-3" style={{ '--blob': BLOBS[0], animationDelay: `${250 + 5 * 120}ms` } as CSSProperties}>
                             <p className="m-0 break-words text-sm font-bold text-[#4a2f38]">Time of day</p>
                             <p className="m-0 mt-0.5 break-words text-xs font-bold leading-4 text-[#7a5060]">When I'd like my reminders to arrive.</p>
                             <input type="time" value={prefs.time} onChange={(event) => update({ time: event.target.value || DEFAULT_PREFS.time })} aria-label="Time of day for reminders" className="mt-2 h-10 w-44 max-w-full rounded-full border border-[#ecd5db] bg-white px-4 text-sm font-bold text-[#493038] shadow-[0_8px_20px_rgba(150,60,90,.22)] outline-none focus:ring-2 focus:ring-[#e6a0b8]/70" />

@@ -12,9 +12,11 @@ export type NotificationPrefs = {
     away: boolean;
     awayAfter: AwayAfter;
     time: string;
+    daily: boolean;
+    dailyTime: string;
 };
 
-export const DEFAULT_PREFS: NotificationPrefs = { appointments: true, appointmentWhen: 'day_before', month: true, away: true, awayAfter: '3d', time: '09:00' };
+export const DEFAULT_PREFS: NotificationPrefs = { appointments: true, appointmentWhen: 'day_before', month: true, away: true, awayAfter: '3d', time: '09:00', daily: false, dailyTime: '22:00' };
 
 // ---------------------------------------------------------------- this device
 
@@ -115,6 +117,8 @@ type SettingsRow = {
     away: boolean;
     away_after: AwayAfter;
     send_time: string;
+    daily: boolean | null;
+    daily_time: string | null;
 };
 
 export async function loadRemoteSettings(): Promise<NotificationPrefs | null> {
@@ -122,7 +126,7 @@ export async function loadRemoteSettings(): Promise<NotificationPrefs | null> {
     if (!user) return null;
     const { data, error } = await supabase
         .from('notification_settings')
-        .select('appointments,appointment_when,month,away,away_after,send_time')
+        .select('appointments,appointment_when,month,away,away_after,send_time,daily,daily_time')
         .eq('user_id', user.id)
         .maybeSingle();
     if (error) throw new Error(error.message);
@@ -135,6 +139,8 @@ export async function loadRemoteSettings(): Promise<NotificationPrefs | null> {
         away: row.away,
         awayAfter: row.away_after,
         time: (row.send_time || DEFAULT_PREFS.time).slice(0, 5),
+        daily: row.daily ?? DEFAULT_PREFS.daily,
+        dailyTime: (row.daily_time || DEFAULT_PREFS.dailyTime).slice(0, 5),
     };
 }
 
@@ -149,6 +155,8 @@ export async function saveRemoteSettings(prefs: NotificationPrefs): Promise<void
         away: prefs.away,
         away_after: prefs.awayAfter,
         send_time: prefs.time,
+        daily: prefs.daily,
+        daily_time: prefs.dailyTime,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' });

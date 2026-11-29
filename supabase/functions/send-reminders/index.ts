@@ -32,6 +32,8 @@ type Settings = {
   send_time: string;
   timezone: string;
   last_seen_at: string;
+  daily: boolean;
+  daily_time: string;
 };
 type Subscription = { user_id: string; endpoint: string; p256dh_key: string; auth_key: string };
 type Appointment = { id: string; user_id: string; title: string; appointment_date: string; appointment_time: string | null };
@@ -120,6 +122,20 @@ function buildMessages(settings: Settings, now: Date, appointments: Appointment[
   return messages;
 }
 
+/** The optional daily journal reminder. Built separately: it is skipped when something else was already sent to this person today. */
+function buildDaily(settings: Settings, now: Date): Message | null {
+  if (!settings.daily) return null;
+  const local = localParts(now, settings.timezone);
+  const today = dayKey(local.year, local.month, local.day);
+  const [dailyHour, dailyMinute] = (settings.daily_time || '22:00').split(':').map(Number);
+  if (local.hour * 60 + local.minute < dailyHour * 60 + dailyMinute) return null;
+  const seen = localParts(new Date(settings.last_seen_at), settings.timezone);
+  if (dayKey(seen.year, seen.month, seen.day) === today) return null; // already opened the journal today
+  return { key: `daily:${today}`, title: 'Time for your journal 🌙', body: 'Take a minute to write about your day.', url: '/home' };
+}
+
+let lastDeliveryError = ''; // the most recent reason a notification could not be delivered (shown in the test)
+
 async function deliver(subscriptions: Subscription[], message: Message): Promise<boolean> {
   const payload = JSON.stringify({ title: message.title, body: message.body, url: message.url, tag: message.key });
   let delivered = false;
@@ -137,6 +153,7 @@ async function deliver(subscriptions: Subscription[], message: Message): Promise
         // this device removed the app or turned notifications off: forget it
         await admin.from('push_subscriptions').delete().eq('endpoint', subscription.endpoint);
       } else {
+        lastDeliveryError = `${status ?? ''} ${(error as Error).message}`.trim();
         console.error('Push failed', status, (error as Error).message);
       }
     }
@@ -160,7 +177,7 @@ async function claim(userId: string, key: string): Promise<boolean> {
 async function runReminders() {
   const now = new Date();
   const [settingsResult, subscriptionsResult] = await Promise.all([
-    admin.from('notification_settings').select('user_id,appointments,appointment_when,month,away,away_after,send_time,timezone,last_seen_at'),
+    admin.from('notification_settings').select('user_id,appointments,appointment_when,month,away,away_after,send_time,timezone,last_seen_at,daily,daily_time'),
     admin.from('push_subscriptions').select('user_id,endpoint,p256dh_key,auth_key'),
   ]);
   if (settingsResult.error || subscriptionsResult.error) throw new Error(settingsResult.error?.message ?? subscriptionsResult.error?.message);
@@ -175,6 +192,9 @@ async function runReminders() {
     admin.from('calendar_appointments').select('id,user_id,title,appointment_date,appointment_time').gte('appointment_date', addDays(todayUtc, -1)).lte('appointment_date', addDays(todayUtc, 2)),
     admin.from('monthly_plans').select('user_id,plan_month').eq('is_planned', true).gte('plan_month', addDays(todayUtc, -40)),
   ]);
+  if (appointmentsResult.error) console.error('Could not read appointments', appointmentsResult.error.message);
+  if (plansResult.error) console.error('Could not read monthly plans', plansResult.error.message);
+
   const appointmentsByUser = new Map<string, Appointment[]>();
   for (const item of (appointmentsResult.data ?? []) as Appointment[]) {
     appointmentsByUser.set(item.user_id, [...(appointmentsByUser.get(item.user_id) ?? []), item]);
@@ -198,6 +218,20 @@ async function runReminders() {
           .like('notification_key', 'away:%')
           .gt('sent_at', settings.last_seen_at);
         if ((count ?? 0) >= MAX_AWAY_REMINDERS) messages = messages.filter((message) => !message.key.startsWith('away:'));
+      }
+
+      const daily = buildDaily(settings, now);
+      if (daily) {
+        // skip it if another reminder (not a daily one) already reached this person since local midnight
+        const local = localParts(now, settings.timezone);
+        const dayStart = new Date(now.getTime() - (local.hour * 60 + local.minute) * 60000).toISOString();
+        const { count: sentToday } = await admin
+          .from('push_log')
+          .select('notification_key', { count: 'exact', head: true })
+          .eq('user_id', settings.user_id)
+          .not('notification_key', 'like', 'daily:%')
+          .gte('sent_at', dayStart);
+        if ((sentToday ?? 0) === 0 && messages.length === 0) messages = [daily];
       }
 
       for (const message of messages) {
@@ -236,11 +270,19 @@ Deno.serve(async (request: Request) => {
     const body = await request.json().catch(() => ({})) as { action?: string };
     if (body.action !== 'test') return json({ error: 'Unknown request.' }, 400);
 
-    const { data } = await admin.from('push_subscriptions').select('user_id,endpoint,p256dh_key,auth_key').eq('user_id', user.id);
+    const { data, error: lookupError } = await admin.from('push_subscriptions').select('user_id,endpoint,p256dh_key,auth_key').eq('user_id', user.id);
+    if (lookupError) {
+      console.error('Device lookup failed', lookupError.message);
+      return json({ sent: 0, error: `The server could not look up your devices (${lookupError.message}).` });
+    }
     const subscriptions = (data ?? []) as Subscription[];
-    if (!subscriptions.length) return json({ sent: 0, error: 'Turn on notifications on this device first.' });
+    if (!subscriptions.length) {
+      const { count: total } = await admin.from('push_subscriptions').select('endpoint', { count: 'exact', head: true });
+      return json({ sent: 0, error: `Turn on notifications on this device first. (account ${user.id.slice(0, 8)}, devices saved on the server: ${total ?? 'unknown'})` });
+    }
+    lastDeliveryError = '';
     const delivered = await deliver(subscriptions, { key: `test:${Date.now()}`, title: 'Test notification', body: 'Notifications are working on this device ✨', url: '/home' });
-    return json({ sent: delivered ? 1 : 0 });
+    return json(delivered ? { sent: 1 } : { sent: 0, error: `The notification could not be delivered${lastDeliveryError ? ` (${lastDeliveryError})` : ''}.` });
   } catch (error) {
     console.error('send-reminders failed', (error as Error).message);
     return json({ error: 'Something went wrong.' }, 500);
