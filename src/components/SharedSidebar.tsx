@@ -1,4 +1,4 @@
-import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Settings, Sparkles, Sun, WalletCards, X } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Settings, Sparkles, Sun, WalletCards } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,7 +11,7 @@ import { SettingsModal } from '../pages/SettingsPage';
 import { FutureMessageModal, useSmartNotifications, type FlyFrom, type SmartNotification } from '../components/NotificationsPage';
 import { supabase } from '../lib/supabase';
 import letterBox from './letter-box.png';
-
+import { JournalSwitcher } from './JournalSwitcher';
 export type SidebarNotice = {
     id: string;
     kind: 'notification' | 'future-message';
@@ -230,11 +230,12 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
         {drawerOpen && <button type="button" onClick={closeAll} aria-label="Close navigation" style={{ zIndex: Z_BACKDROP }} className="fixed inset-0 bg-[#543944]/40 backdrop-blur-sm lg:hidden" />}
         <aside aria-label="Main navigation" style={ASIDE_STYLE} className={`shared-sidebar fixed inset-y-0 left-0 flex w-[268px] flex-col overflow-y-auto border-r border-[#f3c5d5] bg-[#fceff3] shadow-[18px_0_45px_rgba(81,38,52,.15)] transition-transform duration-300 [&::-webkit-scrollbar]:hidden ${shown ? 'translate-x-0' : '-translate-x-full'} ${peek && !drawerOpen ? 'shared-sidebar-peek' : ''} lg:translate-x-0`}>
             <div className="flex items-center justify-between px-2">
-                <button type="button" onClick={() => navigate('/home')} className="flex items-center gap-3 text-left">
-                    <span style={LOGO_STYLE} className="grid place-items-center rounded-2xl bg-gradient-to-br from-[#dd89a8] to-[#c8678c] text-white shadow-[0_8px_18px_rgba(190,91,130,.28)]"><LayoutDashboard className="size-5" /></span>
-                    <span><strong className="block font-serif text-[22px] font-normal italic text-[#815368]">My Journal</strong><small className="mt-1 block text-[9px] font-semibold uppercase tracking-[.2em] text-[#d16f95]">Personal space</small></span>
-                </button>
-                <button type="button" onClick={closeAll} className="grid size-9 place-items-center rounded-full text-[#764b5d] hover:bg-white/55 lg:hidden" aria-label="Close menu"><X className="size-5" /></button>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <button type="button" onClick={() => navigate('/home')} aria-label="Home">
+                        <span style={LOGO_STYLE} className="grid place-items-center rounded-2xl bg-gradient-to-br from-[#dd89a8] to-[#c8678c] text-white shadow-[0_8px_18px_rgba(190,91,130,.28)]"><LayoutDashboard className="size-5" /></span>
+                    </button>
+                    <JournalSwitcher />
+                </div>
             </div>
 
             <nav aria-label="Journal sections" style={NAV_STYLE}>
