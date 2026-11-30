@@ -289,74 +289,6 @@ export function HomePage() {
     });
     return () => { active = false; };
   }, []);
-  useEffect(() => {
-    let cancelled = false;
-
-    async function enforcePlanningGate() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (cancelled || !user) return;
-
-      const { data: firstCompletedMonth } = await supabase
-        .from('monthly_plans')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('is_planned', true)
-        .limit(1)
-        .maybeSingle();
-
-      if (cancelled) return;
-
-      // أول استخدام للمستخدم => مفيش إجبار على التخطيط
-      if (!firstCompletedMonth) {
-        return;
-      }
-
-      const today = new Date();
-      const todayKey = `${today.getFullYear()}-${String(
-        today.getMonth() + 1
-      ).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-
-      const monthKey = todayKey.slice(0, 7);
-
-      const { data, error: gateError } = await supabase.rpc(
-        'get_planning_gate',
-        { target_date: todayKey }
-      );
-
-      if (cancelled || gateError) return;
-
-      const gate = Array.isArray(data) ? data[0] : data;
-
-      if (!gate) return;
-
-      if (!gate.month_is_planned) {
-        navigateRouter(
-          `/month?month=${monthKey}&planning=required&then=week`,
-          { replace: true }
-        );
-        return;
-      }
-
-      if (!gate.week_is_planned) {
-        navigateRouter(
-          `/week?date=${todayKey}&planning=required&return=${encodeURIComponent(
-            `/day?date=${todayKey}`
-          )}`,
-          { replace: true }
-        );
-      }
-    }
-
-    void enforcePlanningGate();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [navigateRouter]);
-
   // [16 تحميل الداشبورد] استدعاءات البيانات الحالية
   const loadDashboard = async () => {
     setError('');
@@ -2147,3 +2079,4 @@ export function HomePage() {
     </main>
   );
 }
+

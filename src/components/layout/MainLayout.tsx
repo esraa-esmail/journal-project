@@ -100,14 +100,28 @@ export function MainLayout() {
         return;
       }
 
-      if ((!monthPlan || !monthPlan.is_planned) && !isRequiredMonthPlanner) {
-        navigate(`/month?month=${targetDate.slice(0, 7)}&planning=required&then=week`, {
-          replace: true,
-        });
+      // A planned week that started last month is finished first, even if the new month is not planned yet.
+      const isFinishingLastWeek = Boolean(weekPlan?.is_planned && weekPlan.week_start < monthStart);
+      if (isFinishingLastWeek) {
+        setGateChecking(false);
         return;
       }
 
-      if ((!weekPlan || !weekPlan.is_planned) && !isRequiredWeekPlanner) {
+      // The month always comes first, because the week is planned from the month's goals.
+      if (!monthPlan?.is_planned) {
+        if (!isRequiredMonthPlanner) {
+          navigate(
+            `/month?month=${targetDate.slice(0, 7)}&planning=required&then=week&return=${encodeURIComponent(`/day?date=${targetDate}`)}`,
+            { replace: true },
+          );
+          return;
+        }
+        // Stay on the month planner. Do not check the week yet (this caused the month/week loop).
+        setGateChecking(false);
+        return;
+      }
+
+      if (!weekPlan?.is_planned && !isRequiredWeekPlanner) {
         navigate(
           `/week?date=${targetDate}&planning=required&return=${encodeURIComponent(`/day?date=${targetDate}`)}`,
           { replace: true },
@@ -165,3 +179,4 @@ export function MainLayout() {
     </main>
   );
 }
+
