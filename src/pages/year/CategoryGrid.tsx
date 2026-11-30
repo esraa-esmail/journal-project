@@ -543,39 +543,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             return;
         }
 
-        // One-time clean-up of this month: the old categories (including the leftover "New category" ones) are removed
-        // together with their goals, and the new six are created below. It only runs while the month still has no
-        // "Wishlist" / "Learning & Career" category, and it never runs twice for the same month on this device.
-        const migrationKey = `month-categories-v2-${selectedMonthKey}`;
-        const hasNewSet = (categoryRows ?? []).some((category) => category.name === 'Wishlist' || category.name === 'Learning & Career');
-        if (categoryRows && categoryRows.length > 0 && !hasNewSet && !localStorage.getItem(migrationKey)) {
-            const oldCategoryIds = categoryRows.map((category) => category.id);
-            // the weekly steps point at these categories, so they have to go first or the database refuses the delete
-            const { error: stepsError } = await supabase.from('weekly_step_assignments').delete().in('category_id', oldCategoryIds);
-            if (stepsError) {
-                setError(stepsError.message);
-                return;
-            }
-            // weekly_tasks_category_id_fkey: tasks keep existing but stop pointing at the categories that are about to go
-            const { error: tasksError } = await supabase.from('weekly_tasks').update({ category_id: null }).in('category_id', oldCategoryIds);
-            if (tasksError) {
-                setError(tasksError.message);
-                return;
-            }
-            const { data: oldGoals } = await supabase.from('monthly_goals').select('id').in('category_id', oldCategoryIds);
-            const oldGoalIds = (oldGoals ?? []).map((goal) => goal.id);
-            if (oldGoalIds.length > 0) {
-                await supabase.from('weekly_goal_selections').delete().in('monthly_goal_id', oldGoalIds);
-                await supabase.from('monthly_goals').delete().in('id', oldGoalIds);
-            }
-            const { error: cleanupError } = await supabase.from('monthly_categories').delete().in('id', oldCategoryIds);
-            if (cleanupError) {
-                setError(cleanupError.message);
-                return;
-            }
-            categoryRows = [];
-        }
-
         if (!categoryRows || categoryRows.length === 0) {
             const { data: insertedCategories, error: insertError } =
                 await supabase
@@ -597,7 +564,6 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
 
             categoryRows = insertedCategories;
         }
-        localStorage.setItem(migrationKey, '1');
 
         const rows = ((categoryRows ?? []) as CategoryRow[]).sort((a, b) => a.position - b.position);
         const legacyRows = rows.filter((category) => normalizeCategoryName(category.name) !== category.name);
@@ -1800,3 +1766,4 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         </main>
     );
 }
+

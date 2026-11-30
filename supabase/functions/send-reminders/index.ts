@@ -37,6 +37,7 @@ type Settings = {
 };
 type Subscription = { user_id: string; endpoint: string; p256dh_key: string; auth_key: string };
 type Appointment = { id: string; user_id: string; title: string; appointment_date: string; appointment_time: string | null };
+type FutureMessage = { id: string; user_id: string; open_at: string };
 type Message = { key: string; title: string; body: string; url: string };
 
 const MAX_AWAY_REMINDERS = 3; // after this many unanswered come-back reminders we stop nagging
@@ -134,6 +135,11 @@ function buildDaily(settings: Settings, now: Date): Message | null {
   return { key: `daily:${today}`, title: 'Time for your journal 🌙', body: 'Take a minute to write about your day.', url: '/home' };
 }
 
+/** Future messages whose date has arrived. The message text is never put in the notification, so it stays a surprise. */
+function buildFutureMessages(items: FutureMessage[]): Message[] {
+  return items.map((item) => ({ key: `future:${item.id}:${item.open_at}`, title: 'A message from your past self 💌', body: 'Your future message is ready to open.', url: '/home' }));
+}
+
 let lastDeliveryError = ''; // the most recent reason a notification could not be delivered (shown in the test)
 
 async function deliver(subscriptions: Subscription[], message: Message): Promise<boolean> {
@@ -188,12 +194,21 @@ async function runReminders() {
   }
 
   const todayUtc = now.toISOString().slice(0, 10);
-  const [appointmentsResult, plansResult] = await Promise.all([
+  const [appointmentsResult, plansResult, futureResult] = await Promise.all([
     admin.from('calendar_appointments').select('id,user_id,title,appointment_date,appointment_time').gte('appointment_date', addDays(todayUtc, -1)).lte('appointment_date', addDays(todayUtc, 2)),
     admin.from('monthly_plans').select('user_id,plan_month').eq('is_planned', true).gte('plan_month', addDays(todayUtc, -40)),
+    // due in the last 24 hours and not opened yet
+    admin.from('future_messages').select('id,user_id,open_at').is('opened_at', null).lte('open_at', now.toISOString()).gt('open_at', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()),
   ]);
   if (appointmentsResult.error) console.error('Could not read appointments', appointmentsResult.error.message);
   if (plansResult.error) console.error('Could not read monthly plans', plansResult.error.message);
+
+  if (futureResult.error) console.error('Could not read future messages', futureResult.error.message);
+
+  const futureByUser = new Map<string, FutureMessage[]>();
+  for (const item of (futureResult.data ?? []) as FutureMessage[]) {
+    futureByUser.set(item.user_id, [...(futureByUser.get(item.user_id) ?? []), item]);
+  }
 
   const appointmentsByUser = new Map<string, Appointment[]>();
   for (const item of (appointmentsResult.data ?? []) as Appointment[]) {
@@ -219,6 +234,8 @@ async function runReminders() {
           .gt('sent_at', settings.last_seen_at);
         if ((count ?? 0) >= MAX_AWAY_REMINDERS) messages = messages.filter((message) => !message.key.startsWith('away:'));
       }
+
+      messages.push(...buildFutureMessages(futureByUser.get(settings.user_id) ?? []));
 
       const daily = buildDaily(settings, now);
       if (daily) {
