@@ -182,6 +182,7 @@ export function DayPage() {
   const entrySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entryDayRef = useRef(day);
   const loadSequenceRef = useRef(0);
+  const loadedDaysRef = useRef(new Set<string>());
   const [taskOpen, setTaskOpen] = useState(false), [brainOpen, setBrainOpen] = useState(false), [convert, setConvert] = useState<Note | null>(null), [taskTitle, setTaskTitle] = useState(''), [taskCategory, setTaskCategory] = useState(''), [taskPriority] = useState<Priority>('medium'), [brainText, setBrainText] = useState(''), [careText, setCareText] = useState(''), [amount, setAmount] = useState(''), [expenseNote, setExpenseNote] = useState(''), [convertType, setConvertType] = useState<'note' | 'task' | 'goal' | 'date'>('note'), [convertDate, setConvertDate] = useState(day), [convertCategory, setConvertCategory] = useState('');
   const load = useCallback(async () => {
     const requestId = ++loadSequenceRef.current;
@@ -203,7 +204,7 @@ export function DayPage() {
     if (requestId !== loadSequenceRef.current || targetDay !== day) return;
     const failed = [tr, er, nr, cr, mr, xr].find((r: any) => r.error)?.error as any; if (failed) setError(failed.message);
     setTasks((tr.data ?? []).map((t: any) => ({ id: t.id, title: t.title, done: t.is_done, priority: t.priority ?? 'medium', source: t.source ?? 'week', sortOrder: t.sort_order ?? 0, category: (Array.isArray(t.monthly_categories) ? t.monthly_categories[0]?.name : t.monthly_categories?.name) ?? 'Uncategorized' })));
-    const loadedEntry = er.data ?? EMPTY; entryRef.current = loadedEntry; entryDayRef.current = day; setEntry(loadedEntry); setNotes(nr.data ?? []);
+    const loadedEntry = er.data ?? EMPTY; if (er.error) loadedDaysRef.current.delete(day); else loadedDaysRef.current.add(day); entryRef.current = loadedEntry; entryDayRef.current = day; setEntry(loadedEntry); setNotes(nr.data ?? []);
     const checks = new Map((ccr.data ?? []).map((x: any) => [x.item_id, x.is_done])); setCare((cr.data ?? []).map((c: any) => ({ ...c, done: checks.get(c.id) === true })));
     setStarting(Number(mr.data?.starting_amount ?? 0)); setSpent((xr.data ?? []).reduce((n: number, e: any) => n + Number(e.amount), 0)); const photoRows = photoResult.data ?? []; const signedPhotos = await Promise.all(photoRows.map(async (photo: any) => { const { data: signed } = await supabase.storage.from('moments').createSignedUrl(photo.storage_path, 3600); return { ...photo, imageUrl: signed?.signedUrl ?? '' }; })); setSweetPhotos(signedPhotos); setLoading(false);
   }, [day, month]);
@@ -220,6 +221,7 @@ export function DayPage() {
   const quoteList = day === today && streakIsZero ? RESTART_QUOTES : QUOTES, quote = quoteList[day.split('').reduce((n, c) => n + c.charCodeAt(0), 0) % quoteList.length], left = Math.max(starting - spent, 0), money = starting ? Math.min(100, Math.round(spent / starting * 100)) : 0;
   const move = (n: number) => { const d = new Date(date); d.setDate(d.getDate() + n); navigate(`/day?date=${dateKey(d)}`) };
   async function persistEntry(snapshot: Entry, targetDay: string) {
+    if (!loadedDaysRef.current.has(targetDay)) { setError('This day did not load, so your changes were not saved. Please reload the page.'); return; }
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     const { error: entryError } = await supabase.from('daily_entries').upsert(
