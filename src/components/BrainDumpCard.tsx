@@ -34,7 +34,57 @@ const ZONES: Array<{ id: ActionType; icon: string; title: string; hint: string }
     { id: 'delete', icon: '🗑️', title: 'Delete', hint: 'Delete the thought' },
 ];
 
-const DEFAULT_CATEGORIES = ['Personal', 'Health', 'Work', 'Learning', 'Money', 'Relationships'];
+// Same fixed categories as the month page (pages/year/CategoryGrid.tsx). Keep both lists identical.
+const DEFAULT_CATEGORIES = [
+    {
+        name: 'Health',
+        image_key: 'health',
+        accent_color: '#a86a69',
+        prompt: 'What would make your body feel more alive this month?',
+        is_custom: false,
+        position: 0,
+    },
+    {
+        name: 'Faith',
+        image_key: 'worship',
+        accent_color: '#86607e',
+        prompt: 'What would help your worship feel more consistent this month?',
+        is_custom: false,
+        position: 1,
+    },
+    {
+        name: 'Relationships',
+        image_key: 'money',
+        accent_color: '#a87535',
+        prompt: 'Who would you love to give more time and care to this month?',
+        is_custom: false,
+        position: 2,
+    },
+    {
+        name: 'Self',
+        image_key: 'self-care',
+        accent_color: '#b46a80',
+        prompt: 'What does taking care of yourself look like day to day?',
+        is_custom: false,
+        position: 3,
+    },
+    {
+        name: 'Learning & Career',
+        image_key: 'career',
+        accent_color: '#a96048',
+        prompt: 'What would you love to learn or build this month?',
+        is_custom: false,
+        position: 4,
+    },
+    {
+        name: 'Wishlist',
+        image_key: 'star',
+        accent_color: '#8b6e63',
+        prompt: 'What would you love to have or experience this month?',
+        is_custom: false,
+        position: 5,
+    },
+];
 
 type Pt = [number, number];
 type BlobSpec = { x: number; y: number; r: number };
@@ -448,7 +498,7 @@ function BrainDumpCard({ open, setOpen, text, setText, notes, onFinish, onChange
         if (planError || !plan) { setMessage(planError?.message ?? 'Could not open that month.'); setLoadingCategories(false); return; }
         let result = await supabase.from('monthly_categories').select('id,name').eq('monthly_plan_id', plan.id).order('position');
         if (!result.error && (!result.data || result.data.length === 0)) {
-            result = await supabase.from('monthly_categories').insert(DEFAULT_CATEGORIES.map((name, position) => ({ monthly_plan_id: plan!.id, user_id: user.id, name, image_key: 'new', accent_color: '#8b6e63', prompt: '', is_custom: false, position }))).select('id,name').order('position');
+            result = await supabase.from('monthly_categories').insert(DEFAULT_CATEGORIES.map((category) => ({ monthly_plan_id: plan!.id, user_id: user.id, ...category }))).select('id,name').order('position');
         }
         if (result.error) setMessage(result.error.message);
         setCategories((result.data ?? []) as Category[]);
@@ -630,3 +680,4 @@ function BrainDumpCard({ open, setOpen, text, setText, notes, onFinish, onChange
 
 export { BrainDumpCard };
 export default BrainDumpCard;
+
