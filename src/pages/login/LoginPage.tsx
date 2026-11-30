@@ -10,12 +10,31 @@ import signupHeader from './signup-header.png';
 
 type AuthMode = 'login' | 'signup';
 
+// only the email is remembered on this device, never the password
+const LAST_EMAIL_KEY = 'journal:last-email';
+
+function readLastEmail(): string {
+    try {
+        return window.localStorage.getItem(LAST_EMAIL_KEY) ?? '';
+    } catch {
+        return '';
+    }
+}
+
+function rememberEmail(value: string) {
+    try {
+        window.localStorage.setItem(LAST_EMAIL_KEY, value);
+    } catch {
+        /* storage is not available: logging in still works */
+    }
+}
+
 export function LoginPage() {
     const navigate = useNavigate();
 
     const [mode, setMode] = useState<AuthMode>('login');
     const [name, setName] = useState('');
-    const [email, setEmail] = useState('');
+    const [email, setEmail] = useState(readLastEmail);
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -42,6 +61,8 @@ export function LoginPage() {
         if (nextMode === mode) return;
 
         setMode(nextMode);
+        // a new account starts with an empty email; going back to login fills the saved one
+        setEmail(nextMode === 'login' ? readLastEmail() : '');
         setError('');
         setMessage('');
         setPassword('');
@@ -99,6 +120,7 @@ export function LoginPage() {
                     return;
                 }
 
+                rememberEmail(cleanEmail);
                 navigate('/home');
                 return;
             }
@@ -118,6 +140,8 @@ export function LoginPage() {
                 setError(signupError.message);
                 return;
             }
+
+            rememberEmail(cleanEmail);
 
             if (data.session) {
                 navigate('/home');
@@ -238,7 +262,7 @@ export function LoginPage() {
                                             setError('');
                                         }}
                                         placeholder="Password"
-                                        autoComplete={isLogin ? 'current-password' : 'new-password'}
+                                        autoComplete="new-password" // asks the browser not to fill in a saved password
                                     />
                                     <button
                                         type="button"
