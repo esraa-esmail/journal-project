@@ -110,6 +110,7 @@ function formatTime(time: string | null) {
 export function useSmartNotifications() {
     const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
     const [monthlyPlan, setMonthlyPlan] = useState<MonthlyPlanRow | null>(null);
+    const [moneyReady, setMoneyReady] = useState<boolean | null>(null); // is this month's money set? null = not known yet
     const [futureMessages, setFutureMessages] = useState<StoredFutureMessage[]>([]);
     const [readKeys, setReadKeys] = useState<Set<string>>(() => readLocalKeys());
     const [loading, setLoading] = useState(true);
@@ -134,7 +135,7 @@ export function useSmartNotifications() {
         const now = new Date();
         const today = dateKey(now);
         const currentMonth = monthStart(now);
-        const [appointmentResult, planResult, readsResult] = await Promise.all([
+        const [appointmentResult, planResult, readsResult, moneyResult] = await Promise.all([
             supabase.from('calendar_appointments')
                 .select('id,title,appointment_date,appointment_time')
                 .eq('user_id', user.id)
@@ -149,6 +150,11 @@ export function useSmartNotifications() {
             supabase.from('user_notification_reads')
                 .select('notification_key')
                 .eq('user_id', user.id),
+            supabase.from('monthly_money_plans')
+                .select('starting_amount')
+                .eq('user_id', user.id)
+                .eq('plan_month', currentMonth)
+                .maybeSingle(),
         ]);
 
         if (appointmentResult.error || planResult.error) {
@@ -162,6 +168,7 @@ export function useSmartNotifications() {
             setReadKeys(keys);
             writeLocalKeys(keys);
         }
+        if (!moneyResult.error) setMoneyReady(Number(moneyResult.data?.starting_amount ?? 0) > 0);
         loadedOnce.current = true;
         setLoading(false);
     }, []);
@@ -181,7 +188,11 @@ export function useSmartNotifications() {
     useEffect(() => {
         const sync = () => void refresh();
         window.addEventListener('future-message-saved', sync);
-        return () => window.removeEventListener('future-message-saved', sync);
+        window.addEventListener('money-plan-updated', sync);
+        return () => {
+            window.removeEventListener('future-message-saved', sync);
+            window.removeEventListener('money-plan-updated', sync);
+        };
     }, [refresh]);
 
     const notifications = useMemo(() => {
@@ -230,14 +241,17 @@ export function useSmartNotifications() {
                 dueAt: new Date(`${currentMonth}-01T00:00:00`).toISOString(),
             });
         }
-        items.push({
-            id: `money:${currentMonth}`,
-            kind: 'money',
-            title: 'Set up your money tracker',
-            detail: `Plan your money for ${currentMonthName}`,
-            href: '/month#money-tracker',
-            dueAt: new Date(`${currentMonth}-01T00:00:00`).toISOString(),
-        });
+        // stays until this month's money is set (opening it or closing the window does not hide it)
+        if (!moneyReady) {
+            items.push({
+                id: `money:${currentMonth}`,
+                kind: 'money',
+                title: 'Set up your money tracker',
+                detail: `Plan your money for ${currentMonthName}`,
+                href: '/month#money-tracker',
+                dueAt: new Date(`${currentMonth}-01T00:00:00`).toISOString(),
+            });
+        }
 
         const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
         const previousKey = monthKey(previousMonth);
@@ -262,11 +276,12 @@ export function useSmartNotifications() {
         }
 
         return items
-            .filter((item) => !readKeys.has(item.id))
+            .filter((item) => item.kind === 'money' || !readKeys.has(item.id))
             .sort((a, b) => Date.parse(b.dueAt) - Date.parse(a.dueAt));
-    }, [appointments, futureMessages, monthlyPlan, readKeys, tick]);
+    }, [appointments, futureMessages, monthlyPlan, moneyReady, readKeys, tick]);
 
     const markRead = useCallback(async (notification: SmartNotification) => {
+        if (notification.kind === 'money') return; // the money reminder only goes away once the money is set
         const next = new Set(readKeys).add(notification.id);
         setReadKeys(next);
         writeLocalKeys(next);
