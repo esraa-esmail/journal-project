@@ -12,7 +12,7 @@ type Prefs = NotificationPrefs;
 
 const PREFS_KEY = 'notification-settings';
 
-const APPOINTMENT_OPTIONS: [AppointmentWhen, string][] = [['day_before', 'The day before'], ['morning', 'That morning'], ['hour_before', '1 hour before']];
+const APPOINTMENT_OPTIONS: [AppointmentWhen, string][] = [['day_before', 'The day before'], ['morning', 'That morning']];
 const AWAY_OPTIONS: [AwayAfter, string][] = [['1d', '1 day'], ['2d', '2 days'], ['3d', '3 days'], ['7d', '1 week']];
 // the same uneven "thought bubble" outlines the Money Tracker uses
 const BLOBS = ['30px 22px 32px 24px', '24px 32px 22px 30px', '28px 24px 30px 34px', '34px 26px 24px 30px'];
