@@ -56,6 +56,8 @@ export function WeekPage() {
     const [isPlanned, setIsPlanned] = useState(false);
     const [userId, setUserId] = useState('');
     const [planId, setPlanId] = useState('');
+    // where the user's own weeks start, so that only planning (never browsing) creates a week
+    const weekStatus = useRef({ hasStart: true, beforeStart: false });
     const [monthPlanId, setMonthPlanId] = useState('');
     const [categories, setCategories] = useState<Category[]>([]);
     const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -97,13 +99,14 @@ export function WeekPage() {
         if (!auth.user) { setError('Please sign in again.'); setLoading(false); return; }
         const uid = auth.user.id; setUserId(uid);
         const target = offset === 0 ? dateKey(requestedDate) : dateKey(weekStart);
-        const { data: cycleRows, error: planError } = await supabase.rpc('ensure_week_cycle', { target_date: target });
+        const { data: cycleRows, error: planError } = await supabase.rpc('peek_week_cycle', { target_date: target, client_today: dateKey(new Date()) });
         const cycle = Array.isArray(cycleRows) ? cycleRows[0] : cycleRows;
         if (planError || !cycle) { setError(planError?.message ?? 'Could not open the week.'); setLoading(false); return; }
         const start = cycle.week_start as string; const end = cycle.week_end as string;
         if (offset === 0) { setResolvedStart(parseDate(start)); setResolvedEnd(parseDate(end)); }
         setIsPlanned(Boolean(cycle.is_planned));
-        const plan = { id: cycle.weekly_plan_id as string };
+        weekStatus.current = { hasStart: Boolean(cycle.has_start), beforeStart: Boolean(cycle.before_start) };
+        const plan = { id: (cycle.weekly_plan_id ?? '') as string };
         setPlanId(plan.id);
         const { data: month } = await supabase.from('monthly_plans').select('id').eq('user_id', uid).eq('plan_month', monthKey).maybeSingle();
         setMonthPlanId(month?.id ?? '');
@@ -135,8 +138,8 @@ export function WeekPage() {
 
         const [datesResult, selectionsResult, tasksResult] = await Promise.all([
             supabase.from('calendar_appointments').select('id,title,appointment_date,appointment_time').eq('user_id', uid).gte('appointment_date', start).lte('appointment_date', end).order('appointment_date'),
-            supabase.from('weekly_goal_selections').select('id,monthly_goal_id,category_name_snapshot,title_snapshot,schedule_type,times_per_week,weekdays').eq('weekly_plan_id', plan.id).order('created_at'),
-            supabase.from('weekly_tasks').select('id,goal_selection_id,is_done,task_date').eq('weekly_plan_id', plan.id).not('goal_selection_id', 'is', null),
+            plan.id ? supabase.from('weekly_goal_selections').select('id,monthly_goal_id,category_name_snapshot,title_snapshot,schedule_type,times_per_week,weekdays').eq('weekly_plan_id', plan.id).order('created_at') : Promise.resolve({ data: [], error: null }),
+            plan.id ? supabase.from('weekly_tasks').select('id,goal_selection_id,is_done,task_date').eq('weekly_plan_id', plan.id).not('goal_selection_id', 'is', null) : Promise.resolve({ data: [], error: null }),
         ]);
         const firstError = datesResult.error ?? selectionsResult.error ?? tasksResult.error;
         if (firstError) setError(firstError.message);
@@ -173,12 +176,32 @@ export function WeekPage() {
         return [...new Set(indexes)].map((index) => weekDays[index]);
     }
 
+    // creates the week only when the user really adds something to it
+    async function ensurePlan(): Promise<string | null> {
+        if (planId) return planId;
+        if (weekStatus.current.beforeStart) { setError('This week is before your first week, so it is view only.'); return null; }
+        // the very first week starts today
+        const targets = weekStatus.current.hasStart ? [dateKey(weekStart)] : [dateKey(new Date()), dateKey(weekStart)];
+        let id = '';
+        for (const target of targets) {
+            const { data, error: createError } = await supabase.rpc('ensure_week_cycle', { target_date: target });
+            const cycle = Array.isArray(data) ? data[0] : data;
+            if (createError || !cycle) { setError(createError?.message ?? 'Could not open the week.'); return null; }
+            id = cycle.weekly_plan_id as string;
+        }
+        weekStatus.current = { hasStart: true, beforeStart: false };
+        setPlanId(id);
+        return id;
+    }
+
     async function addExistingGoal() {
         if (!editingGoal) return;
         const dates = datesForSchedule();
         if (!dates.length) { setError('Choose at least one day.'); return; }
         setSaving(true); setError('');
-        const { error: rpcError } = await supabase.rpc('add_monthly_goal_to_week', { target_weekly_plan: planId, target_monthly_goal: editingGoal.goal.id, target_dates: dates.map(dateKey), target_schedule: scheduleType, target_times: scheduleType === 'times_per_week' ? times : null, target_weekdays: scheduleType === 'specific_days' ? weekdays : [] });
+        const weekId = await ensurePlan();
+        if (!weekId) { setSaving(false); return; }
+        const { error: rpcError } = await supabase.rpc('add_monthly_goal_to_week', { target_weekly_plan: weekId, target_monthly_goal: editingGoal.goal.id, target_dates: dates.map(dateKey), target_schedule: scheduleType, target_times: scheduleType === 'times_per_week' ? times : null, target_weekdays: scheduleType === 'specific_days' ? weekdays : [] });
         setSaving(false);
         if (rpcError) { setError(rpcError.message); return; }
         setAddedCount((count) => count + 1); setEditingGoal(null); resetSchedule(); await load();
@@ -188,7 +211,9 @@ export function WeekPage() {
         const dates = datesForSchedule();
         if (!newTitle.trim() || !newCategoryId || !monthPlanId || !dates.length) { setError('Complete the goal, category, and schedule.'); return; }
         setSaving(true); setError('');
-        const { error: rpcError } = await supabase.rpc('create_monthly_goal_and_add_to_week', { target_monthly_plan: monthPlanId, target_category: newCategoryId, target_weekly_plan: planId, goal_title: newTitle.trim(), target_dates: dates.map(dateKey), target_schedule: scheduleType, target_times: scheduleType === 'times_per_week' ? times : null, target_weekdays: scheduleType === 'specific_days' ? weekdays : [] });
+        const weekId = await ensurePlan();
+        if (!weekId) { setSaving(false); return; }
+        const { error: rpcError } = await supabase.rpc('create_monthly_goal_and_add_to_week', { target_monthly_plan: monthPlanId, target_category: newCategoryId, target_weekly_plan: weekId, goal_title: newTitle.trim(), target_dates: dates.map(dateKey), target_schedule: scheduleType, target_times: scheduleType === 'times_per_week' ? times : null, target_weekdays: scheduleType === 'specific_days' ? weekdays : [] });
         setSaving(false);
         if (rpcError) { setError(rpcError.message); return; }
         setNewTitle(''); setNewGoalOpen(false); resetSchedule(); await load();
@@ -248,8 +273,8 @@ export function WeekPage() {
         }
     }
     async function finishWeekPlanning(): Promise<boolean> {
-        if (!planId) return false;
         if (selections.length === 0) { setError('Choose at least one goal before finishing this week plan.'); return false; }
+        if (!planId) return false;
         setSaving(true); setError('');
         const { error: finishError } = await supabase.rpc('finish_week_planning', { target_weekly_plan_id: planId });
         setSaving(false);
