@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, ChevronLeft, ChevronRight, Heart, ImagePlus, Loader2, Menu, Pin, Plus, Trash2, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { setJournalYear, useJournalYear } from '../../lib/journalYear';
+import { canEditDate, VIEW_ONLY_MESSAGE } from '../../lib/journalEdit';
 import BrainDumpCard from '../../components/BrainDumpCard';
 import { MoneyTrackerCard } from '../../components/MoneyTrackerCard';
 import { SharedSidebar } from '../../components/SharedSidebar';
@@ -224,8 +225,12 @@ export function DayPage() {
   const quoteList = day === today && streakIsZero ? RESTART_QUOTES : QUOTES, quote = quoteList[day.split('').reduce((n, c) => n + c.charCodeAt(0), 0) % quoteList.length], left = Math.max(starting - spent, 0), money = starting ? Math.min(100, Math.round(spent / starting * 100)) : 0;
   // browsing stops at the edges of the chosen year
   const canPrev = day > `${year}-01-01`, canNext = day < `${year}-12-31`;
+  // a past year is view only (except December during 1-7 January)
+  const canEditDay = canEditDate(day);
+  const viewOnly = () => setError(VIEW_ONLY_MESSAGE);
   const move = (n: number) => { const d = new Date(date); d.setDate(d.getDate() + n); if (d.getFullYear() !== year) return; navigate(`/day?date=${dateKey(d)}`) };
   async function persistEntry(snapshot: Entry, targetDay: string) {
+    if (!canEditDate(targetDay)) return;
     if (!loadedDaysRef.current.has(targetDay)) { setError('This day did not load, so your changes were not saved. Please reload the page.'); return; }
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
@@ -244,6 +249,7 @@ export function DayPage() {
     if (captionError) setError(captionError.message);
   }
   function updateEntryField<K extends keyof Entry>(key: K, value: Entry[K]) {
+    if (!canEditDay) { viewOnly(); return; }
     const targetDay = day;
     const next = { ...entryRef.current, [key]: value } as Entry;
     entryRef.current = next;
@@ -261,16 +267,17 @@ export function DayPage() {
     void persistEntry(entryRef.current, entryDayRef.current);
   }
   async function saveEntry(patch: Partial<Entry>) {
+    if (!canEditDay) { viewOnly(); return; }
     const next = { ...entryRef.current, ...patch };
     entryRef.current = next;
     entryDayRef.current = day;
     setEntry(next);
     await persistEntry(next, day);
   }
-  async function addTask() { if (!taskTitle.trim() || !taskCategory) return; const title = taskTitle.trim(), category = categories.find(c => c.id === taskCategory)?.name ?? 'Uncategorized'; const { data: id, error: e } = await supabase.rpc('create_day_task', { target_date: day, target_title: title, target_category: taskCategory, target_priority: 'medium' }); if (e) { setError(e.message); return } setTasks(v => [...v, { id: String(id), title, done: false, category, priority: 'medium', source: 'day', sortOrder: tasks.length }]); setTaskTitle(''); setTaskOpen(false); void markActive(day) }
-  async function toggleTask(t: Task) { const next = !t.done; setTasks(v => v.map(x => x.id === t.id ? { ...x, done: next } : x)); const { error: e } = await supabase.rpc('toggle_weekly_task', { target_task: t.id, target_done: next }); if (!e && next) void markActive(day); if (e) { setTasks(v => v.map(x => x.id === t.id ? { ...x, done: t.done } : x)); setError(e.message) } }
-  async function addBrain() { const lines = brainText.split(/\n+/).map(line => line.trim()).filter(Boolean); if (!lines.length) return; const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const rows = lines.map(body => ({ user_id: user.id, entry_date: day, body, status: 'note' })); const { data, error: e } = await supabase.from('brain_dump_items').insert(rows).select('id,body,status'); if (e) { setError(e.message); return } void markActive(day); setNotes(v => [...v, ...(data ?? [])]); setBrainText('') }
-  async function organize() { if (!convert) return; const item = convert; const { data: id, error: e } = await supabase.rpc('convert_brain_dump', { target_item: item.id, target_type: convertType, target_date: convertDate, target_category: ['task', 'goal'].includes(convertType) ? convertCategory : null, target_priority: taskPriority }); if (e) { setError(e.message); return } setNotes(v => v.map(n => n.id === item.id ? { ...n, status: convertType } : n)); if (convertType === 'task' && convertDate === day) setTasks(v => [...v, { id: String(id), title: item.body, done: false, category: categories.find(c => c.id === convertCategory)?.name ?? 'Uncategorized', priority: taskPriority, source: 'brain_dump', sortOrder: tasks.length }]); setConvert(null) }
+  async function addTask() { if (!canEditDay) { viewOnly(); return } if (!taskTitle.trim() || !taskCategory) return; const title = taskTitle.trim(), category = categories.find(c => c.id === taskCategory)?.name ?? 'Uncategorized'; const { data: id, error: e } = await supabase.rpc('create_day_task', { target_date: day, target_title: title, target_category: taskCategory, target_priority: 'medium' }); if (e) { setError(e.message); return } setTasks(v => [...v, { id: String(id), title, done: false, category, priority: 'medium', source: 'day', sortOrder: tasks.length }]); setTaskTitle(''); setTaskOpen(false); void markActive(day) }
+  async function toggleTask(t: Task) { if (!canEditDay) { viewOnly(); return } const next = !t.done; setTasks(v => v.map(x => x.id === t.id ? { ...x, done: next } : x)); const { error: e } = await supabase.rpc('toggle_weekly_task', { target_task: t.id, target_done: next }); if (!e && next) void markActive(day); if (e) { setTasks(v => v.map(x => x.id === t.id ? { ...x, done: t.done } : x)); setError(e.message) } }
+  async function addBrain() { if (!canEditDay) { viewOnly(); return } const lines = brainText.split(/\n+/).map(line => line.trim()).filter(Boolean); if (!lines.length) return; const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const rows = lines.map(body => ({ user_id: user.id, entry_date: day, body, status: 'note' })); const { data, error: e } = await supabase.from('brain_dump_items').insert(rows).select('id,body,status'); if (e) { setError(e.message); return } void markActive(day); setNotes(v => [...v, ...(data ?? [])]); setBrainText('') }
+  async function organize() { if (!canEditDay) { viewOnly(); return } if (!convert) return; const item = convert; const { data: id, error: e } = await supabase.rpc('convert_brain_dump', { target_item: item.id, target_type: convertType, target_date: convertDate, target_category: ['task', 'goal'].includes(convertType) ? convertCategory : null, target_priority: taskPriority }); if (e) { setError(e.message); return } setNotes(v => v.map(n => n.id === item.id ? { ...n, status: convertType } : n)); if (convertType === 'task' && convertDate === day) setTasks(v => [...v, { id: String(id), title: item.body, done: false, category: categories.find(c => c.id === convertCategory)?.name ?? 'Uncategorized', priority: taskPriority, source: 'brain_dump', sortOrder: tasks.length }]); setConvert(null) }
   const careInput = useRef<HTMLInputElement>(null), careRows = useRef(new Map<string, HTMLElement>()), ghostRef = useRef<HTMLDivElement>(null);
   const [flying, setFlying] = useState<{ text: string; rect: { left: number; top: number; width: number; height: number }; id: string } | null>(null), [landed, setLanded] = useState<string | null>(null);
   // the new care item flies from the input into the list and settles there
@@ -290,9 +297,9 @@ export function DayPage() {
     anim.onfinish = () => { setLanded(flying.id); setFlying(null); off = window.setTimeout(() => setLanded(null), 1000) };
     return () => { anim.cancel(); window.clearTimeout(off) };
   }, [flying]);
-  async function addCare() { if (!careText.trim() || flying) return; const title = careText.trim(); const box = careInput.current?.getBoundingClientRect(); const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const { data, error: e } = await supabase.from('self_care_items').insert({ user_id: user.id, title, start_date: day }).select('id,title,is_pinned,start_date').single(); if (e) { setError(e.message); return } void markActive(day); if (box && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setFlying({ text: title, rect: { left: box.left, top: box.top, width: box.width, height: box.height }, id: data.id }); setCare(v => [...v, { ...data, done: false }]); setCareText('') }
-  async function toggleCare(c: Care) { const next = !c.done; setCare(v => v.map(x => x.id === c.id ? { ...x, done: next } : x)); const { error: e } = await supabase.rpc('toggle_self_care', { target_item: c.id, target_date: day, target_done: next }); if (!e && next) void markActive(day); if (e) { setCare(v => v.map(x => x.id === c.id ? { ...x, done: c.done } : x)); setError(e.message) } }
-  async function pinCare(c: Care) { const next = !c.is_pinned; setCare(v => v.map(x => x.id === c.id ? { ...x, is_pinned: next } : x)); const { error: e } = await supabase.from('self_care_items').update({ is_pinned: next }).eq('id', c.id); if (e) { setCare(v => v.map(x => x.id === c.id ? { ...x, is_pinned: c.is_pinned } : x)); setError(e.message) } }
+  async function addCare() { if (!canEditDay) { viewOnly(); return } if (!careText.trim() || flying) return; const title = careText.trim(); const box = careInput.current?.getBoundingClientRect(); const { data: { user } } = await supabase.auth.getUser(); if (!user) return; const { data, error: e } = await supabase.from('self_care_items').insert({ user_id: user.id, title, start_date: day }).select('id,title,is_pinned,start_date').single(); if (e) { setError(e.message); return } void markActive(day); if (box && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setFlying({ text: title, rect: { left: box.left, top: box.top, width: box.width, height: box.height }, id: data.id }); setCare(v => [...v, { ...data, done: false }]); setCareText('') }
+  async function toggleCare(c: Care) { if (!canEditDay) { viewOnly(); return } const next = !c.done; setCare(v => v.map(x => x.id === c.id ? { ...x, done: next } : x)); const { error: e } = await supabase.rpc('toggle_self_care', { target_item: c.id, target_date: day, target_done: next }); if (!e && next) void markActive(day); if (e) { setCare(v => v.map(x => x.id === c.id ? { ...x, done: c.done } : x)); setError(e.message) } }
+  async function pinCare(c: Care) { if (!canEditDay) { viewOnly(); return } const next = !c.is_pinned; setCare(v => v.map(x => x.id === c.id ? { ...x, is_pinned: next } : x)); const { error: e } = await supabase.from('self_care_items').update({ is_pinned: next }).eq('id', c.id); if (e) { setCare(v => v.map(x => x.id === c.id ? { ...x, is_pinned: c.is_pinned } : x)); setError(e.message) } }
   const rowRefs = useRef(new Map<string, HTMLDivElement>()), tasksRef = useRef<Task[]>([]), listRef = useRef<HTMLDivElement>(null);
   // while dragging, scroll the list if it has its own scrollbar (phones), otherwise the page
   const dragScroller = () => { const list = listRef.current; return list && list.scrollHeight > list.clientHeight + 1 && getComputedStyle(list).overflowY === 'auto' ? list : scrollRef.current };
@@ -310,6 +317,7 @@ export function DayPage() {
   }
   function clearPress() { if (press.current) window.clearTimeout(press.current.timer); press.current = null }
   function rowDown(e: ReactPointerEvent<HTMLDivElement>, id: string) {
+    if (!canEditDay) return;
     if ((e.target as HTMLElement).closest('button')) return;
     const el = e.currentTarget, pointerId = e.pointerId;
     clearPress();
@@ -377,9 +385,10 @@ export function DayPage() {
     const { error: e } = await supabase.rpc('reorder_day_tasks', { target_date: day, task_ids: final.map(t => t.id) });
     if (e) { setTasks(before); setError(e.message) }
   }
-  async function addExpense() { const value = Number(amount), note = expenseNote.trim(); if (!(value > 0)) return; const { data: { user } } = await supabase.auth.getUser(); if (!user) return; setSpent(v => v + value); setAmount(''); setExpenseNote(''); const { error: e } = await supabase.from('daily_expenses').insert({ user_id: user.id, expense_date: day, amount: value, note: note || null }); if (!e) void markActive(day); if (e) { setSpent(v => Math.max(0, v - value)); setError(e.message) } }
+  async function addExpense() { if (!canEditDay) { viewOnly(); return } const value = Number(amount), note = expenseNote.trim(); if (!(value > 0)) return; const { data: { user } } = await supabase.auth.getUser(); if (!user) return; setSpent(v => v + value); setAmount(''); setExpenseNote(''); const { error: e } = await supabase.from('daily_expenses').insert({ user_id: user.id, expense_date: day, amount: value, note: note || null }); if (!e) void markActive(day); if (e) { setSpent(v => Math.max(0, v - value)); setError(e.message) } }
   function chooseSweetPhoto(e: ChangeEvent<HTMLInputElement>) { const file = e.target.files?.[0]; if (!file) return; if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) return setError('Choose an image up to 8 MB.'); setSweetFile(file); setSweetPreview(URL.createObjectURL(file)); }
   async function saveSweetPhoto() {
+    if (!canEditDay) { viewOnly(); return; }
     if (!sweetFile || sweetUploading) return;
     const targetDay = day;
     const fileToSave = sweetFile;
@@ -412,7 +421,7 @@ export function DayPage() {
     if (sweetInput.current) sweetInput.current.value = '';
     setSweetUploading(false);
   }
-  async function removeSweetPhoto(photo: SweetPhoto) { await supabase.from('moments').delete().eq('id', photo.id); await supabase.storage.from('moments').remove([photo.storage_path]); setSweetPhotos(current => current.filter(item => item.id !== photo.id)); }
+  async function removeSweetPhoto(photo: SweetPhoto) { if (!canEditDay) { viewOnly(); return } await supabase.from('moments').delete().eq('id', photo.id); await supabase.storage.from('moments').remove([photo.storage_path]); setSweetPhotos(current => current.filter(item => item.id !== photo.id)); }
   const [sidebarOpen, setSidebarOpen] = useState(false), [sidebarInset, setSidebarInset] = useState(0), [zoom, setZoom] = useState(1);
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => { const query = window.matchMedia('(min-width: 1024px)'); const update = () => setIsDesktop(query.matches); update(); query.addEventListener('change', update); return () => query.removeEventListener('change', update) }, []);

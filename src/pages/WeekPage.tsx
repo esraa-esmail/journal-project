@@ -4,6 +4,7 @@ import { Check, ChevronLeft, ChevronRight, Menu, Pencil, Plus, Search, Target, T
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { setJournalYear, useJournalYear } from '../lib/journalYear';
+import { canEditDate, VIEW_ONLY_MESSAGE } from '../lib/journalEdit';
 import { WeeklyMoneySummary } from '../components/WeeklyMoneySummary';
 import { SharedSidebar } from '../components/SharedSidebar';
 import { AddButton } from '../components/AddButton';
@@ -100,6 +101,8 @@ export function WeekPage() {
     const weekStart = useMemo(() => addDays(baseStart, offset * 7), [baseStart, offset]);
     const weekEnd = useMemo(() => offset === 0 && resolvedEnd ? resolvedEnd : addDays(weekStart, 6), [offset, resolvedEnd, weekStart]);
     const weekDays = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)), [weekStart]);
+    // a past year is view only (except December during 1-7 January); a week counts by its last day
+    const weekEditable = canEditDate(dateKey(weekEnd));
     const monthKey = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-01`;
 
     const load = useCallback(async () => {
@@ -189,6 +192,7 @@ export function WeekPage() {
 
     // creates the week only when the user really adds something to it
     async function ensurePlan(): Promise<string | null> {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return null; }
         if (planId) return planId;
         if (weekStatus.current.beforeStart) { setError('This week is before your first week, so it is view only.'); return null; }
         // the very first week starts today
@@ -206,6 +210,7 @@ export function WeekPage() {
     }
 
     async function addExistingGoal() {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return; }
         if (!editingGoal) return;
         const dates = datesForSchedule();
         if (!dates.length) { setError('Choose at least one day.'); return; }
@@ -219,6 +224,7 @@ export function WeekPage() {
     }
 
     async function createAndAddGoal() {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return; }
         const dates = datesForSchedule();
         if (!newTitle.trim() || !newCategoryId || !monthPlanId || !dates.length) { setError('Complete the goal, category, and schedule.'); return; }
         setSaving(true); setError('');
@@ -231,6 +237,7 @@ export function WeekPage() {
     }
 
     async function confirmRemoveSelection() {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return; }
         if (!pendingDelete) return;
         const { error: deleteError } = await supabase.from('weekly_goal_selections').delete().eq('id', pendingDelete.id);
         if (deleteError) setError(deleteError.message);
@@ -248,6 +255,7 @@ export function WeekPage() {
     }
 
     async function saveSelectionSchedule() {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return; }
         if (!editingSelection) return;
         const dates = datesForSchedule();
         if (!dates.length) { setError('Choose at least one day.'); return; }
@@ -275,6 +283,7 @@ export function WeekPage() {
         setExpandedTaskLists((current) => current.includes(selectionId) ? current.filter((id) => id !== selectionId) : [...current, selectionId]);
     }
     async function toggleWeeklyTask(task: Task) {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return; }
         const nextDone = !task.done;
         setTasks((current) => current.map((item) => item.id === task.id ? { ...item, done: nextDone } : item));
         const { error: taskError } = await supabase.from('weekly_tasks').update({ is_done: nextDone }).eq('id', task.id);
@@ -284,6 +293,7 @@ export function WeekPage() {
         }
     }
     async function finishWeekPlanning(): Promise<boolean> {
+        if (!weekEditable) { setError(VIEW_ONLY_MESSAGE); return false; }
         if (selections.length === 0) { setError('Choose at least one goal before finishing this week plan.'); return false; }
         if (!planId) return false;
         setSaving(true); setError('');
@@ -399,7 +409,7 @@ export function WeekPage() {
     const visibleSelections = selections;
 
     async function onBottomButton() {
-        if (isPlanned) { navigate(returnTo); return; }
+        if (isPlanned || !weekEditable) { navigate(returnTo); return; }
         if (await finishWeekPlanning()) navigate(returnTo, { replace: true });
     }
 
