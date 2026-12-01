@@ -4,6 +4,7 @@ import { Bell, CalendarDays, ChevronLeft, ChevronRight, CircleDollarSign, MailOp
 import type { LucideIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { YEAR_SUMMARY_LOCKED_TEXT, YEAR_SUMMARY_LOCKED_TITLE, YEAR_SUMMARY_OPEN } from '../lib/yearSummaryAccess';
 import letterBox from './letter-box.png';
 import letterPage from './letter-page.jpg';
 
@@ -24,6 +25,11 @@ type AppointmentRow = { id: string; title: string; appointment_date: string; app
 type MonthlyPlanRow = { id: string; plan_month: string; is_planned: boolean | null };
 type StoredFutureMessage = { id: string; text?: string; title?: string; openAt: string; createdAt?: string };
 
+// while the summary is closed, its notification must not open or be marked as read
+function isLockedSummary(notification: SmartNotification) {
+    return !YEAR_SUMMARY_OPEN && notification.id.startsWith('year-summary:');
+}
+
 // messages still waiting to be uploaded, kept separately for each account
 const PENDING_KEY_PREFIX = 'pending-future-messages:';
 const LOCAL_READ_KEY = 'read-smart-notifications';
@@ -36,6 +42,7 @@ function monthKey(date: Date) {
 }
 function monthStart(date: Date) { return `${monthKey(date)}-01`; }
 function monthEnd(date: Date) { return new Date(date.getFullYear(), date.getMonth() + 1, 0, 18, 0, 0); }
+function yearEnd(year: number) { return new Date(year, 11, 31, 18, 0, 0); }
 function readLocalKeys() {
     try { return new Set<string>(JSON.parse(localStorage.getItem(LOCAL_READ_KEY) ?? '[]')); }
     catch { return new Set<string>(); }
@@ -112,6 +119,7 @@ export function useSmartNotifications() {
     const [monthlyPlan, setMonthlyPlan] = useState<MonthlyPlanRow | null>(null);
     const [moneyReady, setMoneyReady] = useState<boolean | null>(null); // is this month's money set? null = not known yet
     const [futureMessages, setFutureMessages] = useState<StoredFutureMessage[]>([]);
+    const [dataYears, setDataYears] = useState<Set<number>>(new Set()); // last year and this year, only if the user used them
     const [readKeys, setReadKeys] = useState<Set<string>>(() => readLocalKeys());
     const [loading, setLoading] = useState(true);
     const [tick, setTick] = useState(0);
@@ -135,7 +143,7 @@ export function useSmartNotifications() {
         const now = new Date();
         const today = dateKey(now);
         const currentMonth = monthStart(now);
-        const [appointmentResult, planResult, readsResult, moneyResult] = await Promise.all([
+        const [appointmentResult, planResult, readsResult, moneyResult, yearsResult] = await Promise.all([
             supabase.from('calendar_appointments')
                 .select('id,title,appointment_date,appointment_time')
                 .eq('user_id', user.id)
@@ -155,6 +163,11 @@ export function useSmartNotifications() {
                 .eq('user_id', user.id)
                 .eq('plan_month', currentMonth)
                 .maybeSingle(),
+            supabase.from('monthly_plans')
+                .select('plan_month')
+                .eq('user_id', user.id)
+                .gte('plan_month', `${now.getFullYear() - 1}-01-01`)
+                .lte('plan_month', `${now.getFullYear()}-12-31`),
         ]);
 
         if (appointmentResult.error || planResult.error) {
@@ -169,6 +182,7 @@ export function useSmartNotifications() {
             writeLocalKeys(keys);
         }
         if (!moneyResult.error) setMoneyReady(Number(moneyResult.data?.starting_amount ?? 0) > 0);
+        if (!yearsResult.error) setDataYears(new Set((yearsResult.data ?? []).map((row) => Number(String(row.plan_month).slice(0, 4)))));
         loadedOnce.current = true;
         setLoading(false);
     }, []);
@@ -275,13 +289,28 @@ export function useSmartNotifications() {
             });
         }
 
+        // when a year ends (31 Dec, 6 pm) its summary is ready; it stays until opened
+        const yearsToCheck = [now.getFullYear() - 1, now.getFullYear()];
+        yearsToCheck.forEach((year) => {
+            if (!dataYears.has(year) || now.getTime() < yearEnd(year).getTime()) return;
+            items.push({
+                id: `year-summary:${year}`,
+                kind: 'overview',
+                title: 'Your year summary is ready',
+                detail: `Look back at your ${year}`,
+                href: `/year-summary?year=${year}`,
+                dueAt: yearEnd(year).toISOString(),
+            });
+        });
+
         return items
             .filter((item) => item.kind === 'money' || !readKeys.has(item.id))
             .sort((a, b) => Date.parse(b.dueAt) - Date.parse(a.dueAt));
-    }, [appointments, futureMessages, monthlyPlan, moneyReady, readKeys, tick]);
+    }, [appointments, futureMessages, monthlyPlan, moneyReady, dataYears, readKeys, tick]);
 
     const markRead = useCallback(async (notification: SmartNotification) => {
         if (notification.kind === 'money') return; // the money reminder only goes away once the money is set
+        if (isLockedSummary(notification)) return;
         const next = new Set(readKeys).add(notification.id);
         setReadKeys(next);
         writeLocalKeys(next);
@@ -390,11 +419,21 @@ export function NotificationsPage() {
     const navigate = useNavigate();
     const [opened, setOpened] = useState<{ text: string; from: FlyFrom | null; notification: SmartNotification } | null>(null);
     const { notifications, loading, error, refresh, markRead } = useSmartNotifications();
+    const [lockedNote, setLockedNote] = useState<{ id: string } | null>(null);
+    useEffect(() => {
+        if (!lockedNote) return;
+        const timer = window.setTimeout(() => setLockedNote(null), 4000);
+        return () => window.clearTimeout(timer);
+    }, [lockedNote]);
     const openNotification = async (notification: SmartNotification, trigger?: HTMLElement | null) => {
         if (notification.kind === 'future-message') {
             // keep the card (and its box) in place until the letter is closed
             const rect = trigger?.querySelector('[data-fm-box]')?.getBoundingClientRect();
             setOpened({ text: notification.message || '', from: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null, notification });
+            return;
+        }
+        if (isLockedSummary(notification)) {
+            setLockedNote({ id: notification.id }); // a new object restarts the 4 seconds
             return;
         }
         await markRead(notification);
@@ -411,7 +450,7 @@ export function NotificationsPage() {
                     {loading && <div role="status" className="grid gap-3 md:grid-cols-2">{[0, 1, 2, 3].map(item => <div key={item} className="h-24 animate-pulse rounded-2xl bg-[#ead3d9]/70" />)}<span className="sr-only">Loading notifications…</span></div>}
                     {!loading && error && <div role="alert" className="rounded-2xl bg-[#fdebed] p-4 text-[#7c3340]"><p>{error}</p><button type="button" onClick={() => void refresh()} className="mt-3 min-h-11 rounded-full bg-[#8a5964] px-5 text-white">Try again</button></div>}
                     {!loading && !error && notifications.length === 0 && <div className="rounded-3xl border border-dashed border-[#d9b9c1] px-6 py-12 text-center"><Bell className="mx-auto size-9" /><h2 className="mt-3 font-serif text-2xl italic">You’re all caught up</h2><p className="mt-2 text-sm">New reminders will appear when they become due.</p></div>}
-                    {!loading && !error && notifications.length > 0 && <ul className="grid gap-3 md:grid-cols-2">{notifications.map(notification => { const Icon = ICONS[notification.kind]; return <li key={notification.id}><button type="button" onClick={(event) => void openNotification(notification, event.currentTarget)} className="flex min-h-[92px] w-full items-center gap-3 rounded-2xl border border-[#e7d3d8] bg-[#fffaf8]/85 px-4 py-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:bg-white [&:hover_.fm-box]:-rotate-6 [&:hover_.fm-box]:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#744653]"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#efd7dd]"><Icon className="size-5" /></span><span className="min-w-0 flex-1"><strong className="block break-words text-sm">{notification.title}</strong><small className="mt-1 block break-words text-xs">{notification.detail}</small></span>{notification.kind === 'future-message' ? <img data-fm-box src={letterBox} alt="" draggable={false} className="fm-box transition-transform duration-300 size-[52px] shrink-0 object-contain drop-shadow-[0_4px_5px_rgba(80,45,25,.35)]" /> : <ChevronRight className="size-4 shrink-0" />}</button></li>; })}</ul>}
+                    {!loading && !error && notifications.length > 0 && <ul className="grid gap-3 md:grid-cols-2">{notifications.map(notification => { const Icon = ICONS[notification.kind]; return <li key={notification.id} className="relative">{lockedNote?.id === notification.id && <div role="status" className="pointer-events-none absolute inset-x-2 bottom-full z-10 mb-2 rounded-2xl bg-[#493038] px-4 py-3 text-center text-white shadow-xl"><strong className="block text-sm">{YEAR_SUMMARY_LOCKED_TITLE}</strong><small className="mt-1 block text-xs">{YEAR_SUMMARY_LOCKED_TEXT}</small></div>}<button type="button" onClick={(event) => void openNotification(notification, event.currentTarget)} className="flex min-h-[92px] w-full items-center gap-3 rounded-2xl border border-[#e7d3d8] bg-[#fffaf8]/85 px-4 py-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:bg-white [&:hover_.fm-box]:-rotate-6 [&:hover_.fm-box]:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#744653]"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#efd7dd]"><Icon className="size-5" /></span><span className="min-w-0 flex-1"><strong className="block break-words text-sm">{notification.title}</strong><small className="mt-1 block break-words text-xs">{notification.detail}</small></span>{notification.kind === 'future-message' ? <img data-fm-box src={letterBox} alt="" draggable={false} className="fm-box transition-transform duration-300 size-[52px] shrink-0 object-contain drop-shadow-[0_4px_5px_rgba(80,45,25,.35)]" /> : <ChevronRight className="size-4 shrink-0" />}</button></li>; })}</ul>}
                 </div>
             </section>
         </div>

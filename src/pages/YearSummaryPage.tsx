@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, CheckCircle2, Repeat, Sparkles, Target } from 'lucide-react';
 import weekBackground from './week-background.png';
 import trophyImg from './trophy.png';
 import sparklesImg from './sparkles.png';
 import { supabase } from '../lib/supabase';
 import { useJournalYear } from '../lib/journalYear';
+import { YEAR_SUMMARY_LOCKED_TEXT, YEAR_SUMMARY_LOCKED_TITLE, YEAR_SUMMARY_OPEN } from '../lib/yearSummaryAccess';
 
 type HabitItem = { name: string; days: number; months: number };
 type Summary = {
@@ -57,9 +59,29 @@ function DetailOverlay({ title, icon, onClose, children }: { title: string; icon
   );
 }
 
+// covers a direct link or any other way in while the summary is closed; nothing is loaded
+function LockedSummary() {
+  const navigate = useNavigate();
+  return (
+    <main className="grid h-[100dvh] place-items-center px-4">
+      <div className="w-full max-w-[420px] rounded-[30px] border border-white/80 bg-[#f7e4e8] px-6 py-10 text-center text-[#4f343d] shadow-2xl">
+        <h1 className="font-serif text-2xl italic">{YEAR_SUMMARY_LOCKED_TITLE}</h1>
+        <p className="mt-2 text-sm">{YEAR_SUMMARY_LOCKED_TEXT}</p>
+        <button type="button" onClick={() => navigate('/home')} className="mt-5 min-h-11 rounded-full bg-[#8a5964] px-5 text-sm font-semibold text-white">Back to Home</button>
+      </div>
+    </main>
+  );
+}
+
 export function YearSummaryPage() {
+  return YEAR_SUMMARY_OPEN ? <YearSummaryContent /> : <LockedSummary />;
+}
+
+function YearSummaryContent() {
   const { year, currentYear } = useJournalYear();
-  const yearNumber = Number(year);
+  const [params] = useSearchParams();
+  const requestedYear = Number(params.get('year')); // the notification opens last year's summary without changing the journal year
+  const yearNumber = requestedYear >= 2000 && requestedYear <= 2100 ? requestedYear : Number(year);
   const isCurrent = yearNumber === Number(currentYear);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');

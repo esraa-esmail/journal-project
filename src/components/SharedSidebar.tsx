@@ -12,6 +12,7 @@ import { FutureMessageModal, useSmartNotifications, storeFutureMessage, type Fly
 import { supabase } from '../lib/supabase';
 import letterBox from './letter-box.png';
 import { JournalSwitcher } from './JournalSwitcher';
+import { YEAR_SUMMARY_LOCKED_TEXT, YEAR_SUMMARY_LOCKED_TITLE, YEAR_SUMMARY_OPEN } from '../lib/yearSummaryAccess';
 export type SidebarNotice = {
     id: string;
     kind: 'notification' | 'future-message';
@@ -141,6 +142,13 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     const [futureFormOpen, setFutureFormOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [fmBounce, setFmBounce] = useState(false);
+    // while the year summary is closed, a short message shows above its icon instead of opening the page
+    const [summaryNote, setSummaryNote] = useState<object | null>(null);
+    useEffect(() => {
+        if (!summaryNote) return;
+        const timer = window.setTimeout(() => setSummaryNote(null), 4000);
+        return () => window.clearTimeout(timer);
+    }, [summaryNote]);
     const items: Array<SidebarNotice & { smart?: SmartNotification }> = [
         ...smart.notifications.map((item) => ({ id: item.id, kind: 'notification' as const, title: item.title, detail: item.detail, href: item.href, smart: item })),
         ...notifications.filter((notice) => notice.kind === 'future-message' && !smart.notifications.some((item) => item.kind === 'future-message')),
@@ -160,6 +168,10 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
             const rect = trigger?.querySelector('[data-fm-box]')?.getBoundingClientRect();
             setOpened({ text: notice.smart.message || '', from: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null, smart: notice.smart });
             close();
+            return;
+        }
+        if (!YEAR_SUMMARY_OPEN && notice.id.startsWith('year-summary:')) {
+            setSummaryNote({});
             return;
         }
         if (notice.smart) await markReadSafely(notice.smart);
@@ -197,6 +209,10 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
     const isActivePage = (href?: string) => !!href && (currentPath === href || currentPath.startsWith(`${href}/`));
 
     const handleItem = (item: NavItem) => {
+        if (!YEAR_SUMMARY_OPEN && item.href === '/year-summary') {
+            setSummaryNote({}); // a new object restarts the 4 seconds
+            return;
+        }
         if (item.action === 'logout') { void logout(); return; }
         if (item.action === 'settings') { setSettingsOpen(true); close(); return; }
         if (item.action === 'notifications') {
@@ -237,7 +253,8 @@ export function SharedSidebar({ open, close, notifications = [], onOpenFutureMes
                     const { label, icon: Icon } = item;
                     const isNotifications = item.action === 'notifications';
                     const active = openPanel ? item.action === openPanel : activePage ? item.page === activePage : isActivePage(item.href);
-                    return <div key={label}>
+                    return <div key={label} className="relative">
+                        {summaryNote && item.href === '/year-summary' && <div role="status" className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 rounded-2xl bg-[#493038] px-3 py-2.5 text-center text-white shadow-xl"><strong className="block text-xs">{YEAR_SUMMARY_LOCKED_TITLE}</strong><small className="mt-1 block text-[10px]">{YEAR_SUMMARY_LOCKED_TEXT}</small><span className="absolute left-6 top-full border-x-[6px] border-t-[6px] border-x-transparent border-t-[#493038]" /></div>}
                         <button
                             type="button"
                             onClick={() => handleItem(item)}
