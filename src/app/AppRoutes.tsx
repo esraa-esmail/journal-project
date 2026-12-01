@@ -12,6 +12,7 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { TryListPage } from '../pages/TryListPage';
 import { VisionBoardPage } from '../pages/vision-board/VisionBoardPage';
 import { WeekPage } from '../pages/WeekPage';
+import { YearSummaryPage } from '../pages/YearSummaryPage';
 
 export function AppRoutes() {
   return (
@@ -33,6 +34,7 @@ export function AppRoutes() {
         <Route path="/moments" element={<MomentsPage />} />
         <Route path="/try-list" element={<TryListPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/year-summary" element={<YearSummaryPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/login" replace />} />

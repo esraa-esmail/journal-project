@@ -1,4 +1,4 @@
-import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Settings, Sparkles, Sun, WalletCards } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, ChevronDown, Home, LayoutDashboard, LogOut, MessageCircleHeart, Settings, Sparkles, Sun, Trophy, WalletCards } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -55,6 +55,7 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
     { label: 'Home', icon: Home, href: '/home', page: 'home' },
     { label: 'Vision Board', icon: Sparkles, href: '/vision-board', page: 'vision-board' },
+    { label: 'Year Summary', icon: Trophy, href: '/year-summary' },
     { label: 'Month', icon: CalendarDays, href: '/month', page: 'month' },
     { label: 'Month Calendar', icon: CalendarDays, action: 'month-calendar', fallback: '/month#month-calendar' },
     { label: 'Monthly Overview', icon: BarChart3, action: 'monthly-overview', fallback: '/month#monthly-overview' },
