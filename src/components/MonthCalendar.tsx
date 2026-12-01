@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent, PointerEvent as ReactPointerEvent } from
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useJournalYear } from '../lib/journalYear';
 import calendarBackground from './calendar-background.png';
 
 type CalendarVariables = CSSProperties & Record<`--${string}`, string | number>;
@@ -234,6 +235,8 @@ export function MonthCalendar({
     previousMonthLabel = 'Previous month',
     nextMonthLabel = 'Next month',
 }: MonthCalendarProps) {
+    // a past year is view only
+    const { isArchive } = useJournalYear();
     const dialogRef = useRef<HTMLElement | null>(null);
     const swipeStartX = useRef<number | null>(null);
     const swiped = useRef(false);
@@ -434,6 +437,12 @@ export function MonthCalendar({
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [dayOpen, formOpen]);
 
+    // arrows and swipe stay inside the shown year
+    function moveWithinYear(offset: number) {
+        if (new Date(month.getFullYear(), month.getMonth() + offset, 1).getFullYear() !== month.getFullYear()) return;
+        onMoveMonth(offset);
+    }
+
     function startSwipe(event: ReactPointerEvent<HTMLElement>) {
         swipeStartX.current = event.clientX;
         swiped.current = false;
@@ -447,7 +456,7 @@ export function MonthCalendar({
         if (Math.abs(distance) < SWIPE_THRESHOLD_PX) return;
         // remembered so the click that follows this gesture does not also pick a day
         swiped.current = true;
-        onMoveMonth(distance < 0 ? 1 : -1);
+        moveWithinYear(distance < 0 ? 1 : -1);
     }
 
     function handleDayClick(date: Date) {
@@ -456,12 +465,13 @@ export function MonthCalendar({
             return;
         }
         const key = dateKey(date);
+        const hasAppointments = appointmentDates.has(key);
+        if (isArchive && !hasAppointments) return;
         // the calendar stays open behind the window, so closing or saving brings you straight back to it
         onChooseDate?.(date);
         setSelectedDate(key);
         setAppointmentTitle('');
         setFormError('');
-        const hasAppointments = appointmentDates.has(key);
         setDayOpen(hasAppointments);
         setFormOpen(!hasAppointments);
     }
@@ -476,7 +486,7 @@ export function MonthCalendar({
     async function saveAppointment(event: FormEvent) {
         event.preventDefault();
         const title = appointmentTitle.trim();
-        if (!title || !selectedDate || saving) return;
+        if (isArchive || !title || !selectedDate || saving) return;
         setSaving(true);
         setFormError('');
         const { data: { session }, error: sessionError } = await supabase.auth.getSession();
@@ -551,10 +561,10 @@ export function MonthCalendar({
                             </div>
 
                             <div className="mcal-month-nav">
-                                <button type="button" className="mcal-month-arrow" aria-label={previousMonthLabel} onClick={() => onMoveMonth(-1)}>
+                                <button type="button" className="mcal-month-arrow" aria-label={previousMonthLabel} onClick={() => moveWithinYear(-1)}>
                                     <ChevronLeft className="size-5" />
                                 </button>
-                                <button type="button" className="mcal-month-arrow" aria-label={nextMonthLabel} onClick={() => onMoveMonth(1)}>
+                                <button type="button" className="mcal-month-arrow" aria-label={nextMonthLabel} onClick={() => moveWithinYear(1)}>
                                     <ChevronRight className="size-5" />
                                 </button>
                             </div>
@@ -632,10 +642,12 @@ export function MonthCalendar({
                                     </li>
                                 ))}
                             </ol>
-                            <button type="button" onClick={openAdditionalAppointment} className="appt-add">
-                                <span className="appt-add-icon" aria-hidden="true"><Plus strokeWidth={3} /></span>
-                                Add another appointment
-                            </button>
+                            {!isArchive && (
+                                <button type="button" onClick={openAdditionalAppointment} className="appt-add">
+                                    <span className="appt-add-icon" aria-hidden="true"><Plus strokeWidth={3} /></span>
+                                    Add another appointment
+                                </button>
+                            )}
                         </div>
                     </section>
                 </div>,
