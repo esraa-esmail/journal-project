@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useJournalYear } from '../lib/journalYear';
+import { VIEW_ONLY_MESSAGE } from '../lib/journalEdit';
 
 type Branch = 'explore' | 'choose' | 'begin' | 'grow';
 type Value = string | string[];
@@ -13,9 +15,18 @@ const EMPTY: Progress = { stage: 'root', branch: null, index: 0, answers: {}, co
 // a copy of the progress is also kept on this device, so it survives even when the database can't be reached.
 // The copy is stored PER ACCOUNT: one browser can be used by several accounts, and each must only ever see its own answers.
 const LOCAL_KEY = 'vision_reflection_progress';
-const localKey = (uid: string) => `${LOCAL_KEY}:${uid}`;
-function readLocal(uid: string): { p: Progress; at: number } | null { try { const raw = localStorage.getItem(localKey(uid)); return raw ? JSON.parse(raw) : null } catch { return null } }
-function writeLocal(uid: string, p: Progress) { try { localStorage.setItem(localKey(uid), JSON.stringify({ p, at: Date.now() })) } catch { /* storage unavailable */ } }
+// every year has its own saved copy on this device
+const localKey = (uid: string, year: number) => `${LOCAL_KEY}:${uid}:${year}`;
+function readLocal(uid: string, year: number): { p: Progress; at: number } | null {
+    try {
+        const raw = localStorage.getItem(localKey(uid, year));
+        if (raw) return JSON.parse(raw);
+        // the copy saved before years existed belongs to the current year
+        const legacy = year === new Date().getFullYear() ? localStorage.getItem(`${LOCAL_KEY}:${uid}`) : null;
+        return legacy ? JSON.parse(legacy) : null;
+    } catch { return null }
+}
+function writeLocal(uid: string, year: number, p: Progress) { try { localStorage.setItem(localKey(uid, year), JSON.stringify({ p, at: Date.now() })) } catch { /* storage unavailable */ } }
 // the old copy had no owner (one shared key for every account on this device), so it can't be trusted: remove it
 function dropSharedLocal() { try { localStorage.removeItem(LOCAL_KEY) } catch { /* storage unavailable */ } }
 // true when the person has really answered something (the chosen starting sentence alone doesn't count)
@@ -86,10 +97,15 @@ export function VisionReflectionFlow({ onFinish, clearSignal = 0 }: Props) {
     const [p, setP] = useState<Progress>(EMPTY), [loaded, setLoaded] = useState(false), [resume, setResume] = useState(false), [intro, setIntro] = useState(true), [prev, setPrev] = useState<Progress | null>(null), [choice, setChoice] = useState<Branch | null>(null), [error, setError] = useState('');
     const latest = useRef<Progress>(EMPTY), dirty = useRef(false), uid = useRef<string | null>(null);
     latest.current = p;
-    useEffect(() => { void load() }, []);
+    // every year has its own answers; a past year is view only
+    const { year, isArchive } = useJournalYear();
+    const yearRef = useRef(year), archiveRef = useRef(isArchive);
+    yearRef.current = year; archiveRef.current = isArchive;
+    useEffect(() => { setLoaded(false); setP(EMPTY); setChoice(null); setPrev(null); setResume(false); setIntro(true); void load() }, [year]);
     useEffect(() => { if (!loaded || p.stage === 'root') return; dirty.current = true; const t = window.setTimeout(() => { dirty.current = false; if (latest.current.stage !== 'root') void save(latest.current) }, 500); return () => clearTimeout(t) }, [p.answers, loaded]);
     useEffect(() => () => { if (dirty.current && latest.current.stage !== 'root') void save(latest.current) }, []);
     async function load() {
+        const loadYear = yearRef.current;
         let remote: { p: Progress; at: number } | null = null;
         dropSharedLocal();
         // who is signed in (read from the stored session, so it also works offline)
@@ -98,15 +114,17 @@ export function VisionReflectionFlow({ onFinish, clearSignal = 0 }: Props) {
             const { data: { user } } = await supabase.auth.getUser();
             if (user) {
                 uid.current = user.id;
-                const { data } = await supabase.from('vision_reflections').select('stage,branch,question_index,answers,completed,updated_at').eq('user_id', user.id).maybeSingle();
+                const { data } = await supabase.from('vision_reflections').select('stage,branch,question_index,answers,completed,updated_at').eq('user_id', user.id).eq('journal_year', loadYear).maybeSingle();
                 if (data) remote = { p: { stage: data.stage, branch: data.branch, index: data.question_index || 0, answers: data.answers || {}, completed: !!data.completed }, at: data.updated_at ? Date.parse(data.updated_at) : 0 };
             }
         } catch { /* not signed in or offline: use the copy saved on this device */ }
         // only this account's own copy is ever used; nobody signed in = nothing to restore
-        const local = uid.current ? readLocal(uid.current) : null;
+        const local = uid.current ? readLocal(uid.current, loadYear) : null;
         const newest = local && (!remote || local.at > remote.at) ? local : remote;
-        // answers belong to the year they were saved in: in a new year everything starts again from the beginning
-        const best = newest && newest.at && new Date(newest.at).getFullYear() === new Date().getFullYear() ? newest : null;
+        // the year was changed while this was loading: drop this result
+        if (loadYear !== yearRef.current) return;
+        // each year has its own row, so a new year simply starts empty
+        const best = newest && newest.at ? newest : null;
         if (best) {
             const x = fixIndex(best.p);
             setP(x.stage === 'root' || x.completed ? EMPTY : x); setChoice(x.branch); setPrev(x.completed ? x : null);
@@ -115,7 +133,7 @@ export function VisionReflectionFlow({ onFinish, clearSignal = 0 }: Props) {
         }
         setLoaded(true);
     }
-    async function save(next: Progress) { if (uid.current) writeLocal(uid.current, next); setError(''); const { data: { user } } = await supabase.auth.getUser(); if (!user) { setError('Please sign in to save your answers.'); return } const { error: e } = await supabase.from('vision_reflections').upsert({ user_id: user.id, stage: next.stage, branch: next.branch, question_index: next.index, answers: next.answers, completed: next.completed, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }); if (e) setError(e.message) }
+    async function save(next: Progress) { if (archiveRef.current) { setError(VIEW_ONLY_MESSAGE); return } const saveYear = yearRef.current; if (uid.current) writeLocal(uid.current, saveYear, next); setError(''); const { data: { user } } = await supabase.auth.getUser(); if (!user) { setError('Please sign in to save your answers.'); return } const { error: e } = await supabase.from('vision_reflections').upsert({ user_id: user.id, stage: next.stage, branch: next.branch, question_index: next.index, answers: next.answers, completed: next.completed, journal_year: saveYear, updated_at: new Date().toISOString() }, { onConflict: 'user_id,journal_year' }); if (e) setError(e.message) }
     // on the first screen, remember the picked sentence (or that nothing is picked) so it is the same after closing and reopening
     function saveRoot(branch: Branch | null) { void save({ ...(prev ?? EMPTY), stage: 'root', branch, index: 0, completed: false }) }
     function commit(next: Progress) { setP(next); void save(next) }

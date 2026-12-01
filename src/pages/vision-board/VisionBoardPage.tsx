@@ -11,6 +11,8 @@ import { useNavigate } from 'react-router-dom';
 import { Menu, Trash2 } from 'lucide-react';
 
 import { supabase } from '../../lib/supabase';
+import { useJournalYear } from '../../lib/journalYear';
+import { VIEW_ONLY_MESSAGE } from '../../lib/journalEdit';
 import { SharedSidebar } from '../../components/SharedSidebar';
 import paperBackground from './image.png';
 import heartEnvelope from './heart-envelope.png';
@@ -133,9 +135,14 @@ export function VisionBoardPage() {
     const canvasRef = useRef<HTMLDivElement>(null);
     // Always holds the latest list, so async handlers never work with an old copy of it.
     const imagesRef = useRef<VisionImage[]>([]);
+    // every year has its own board; a past year is view only
+    const { year, isArchive } = useJournalYear();
+    const yearRef = useRef(year);
+    yearRef.current = year;
+    const cacheKey = `${CACHE_KEY}-${year}`;
 
     // The cached images are there from the very first paint, so the board does not flash empty while the real list loads.
-    const [images, setImages] = useState<VisionImage[]>(() => readLocalValue<VisionBoardCache | null>(CACHE_KEY, null)?.images ?? []);
+    const [images, setImages] = useState<VisionImage[]>(() => readLocalValue<VisionBoardCache | null>(cacheKey, null)?.images ?? []);
     // The "Your vision starts here" screen only shows once we know the board is really empty.
     const [hasLoaded, setHasLoaded] = useState(false);
     const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
@@ -205,6 +212,7 @@ export function VisionBoardPage() {
 
 
     const loadImages = useCallback(async () => {
+        const loadYear = year;
         setError('');
         const { data: { session }, error: sessionError } = await supabase.auth.getSession();
         const user = session?.user;
@@ -219,6 +227,7 @@ export function VisionBoardPage() {
             .from('vision_board_images')
             .select('id, storage_path, original_name, x, y, width, height, z_index')
             .eq('user_id', user.id)
+            .eq('journal_year', loadYear)
             .order('created_at', { ascending: true });
 
         if (loadError) {
@@ -280,11 +289,20 @@ export function VisionBoardPage() {
             }];
         });
 
+        // the year was changed while this was loading: drop this result
+        if (loadYear !== yearRef.current) return;
         setImages(loadedImages);
         if (missingCount > 0) setError('Some images could not be loaded. Please refresh the page.');
         setHasLoaded(true);
-    }, []);
+    }, [year]);
 
+    // choosing another year shows that year's saved board (from this device) while the real one loads
+    useEffect(() => {
+        setImages(readLocalValue<VisionBoardCache | null>(cacheKey, null)?.images ?? []);
+        setSelectedImageId(null);
+        setArrangementMode(false);
+        setHasLoaded(false);
+    }, [cacheKey]);
 
     useEffect(() => {
         void loadImages();
@@ -297,16 +315,18 @@ export function VisionBoardPage() {
             const cacheable = images
                 .filter((image) => !image.pending && !image.previewUrl.startsWith('blob:'))
                 .map((image) => ({ ...image, viewKey: undefined }));
-            writeLocalValue(CACHE_KEY, { images: cacheable } satisfies VisionBoardCache);
+            writeLocalValue(cacheKey, { images: cacheable } satisfies VisionBoardCache);
         }, 400);
         return () => window.clearTimeout(timer);
-    }, [images]);
+    }, [images, cacheKey]);
 
     function openFilePicker() {
+        if (isArchive) { setError(VIEW_ONLY_MESSAGE); return; }
         if (!isUploading) fileInputRef.current?.click();
     }
 
     async function handleImagesChange(event: ChangeEvent<HTMLInputElement>) {
+        if (isArchive) { event.target.value = ''; setError(VIEW_ONLY_MESSAGE); return; }
         const files = (Array.from(event.target.files ?? []) as File[]).filter((file) => file.type.startsWith('image/'));
         event.target.value = '';
         if (!files.length || isUploading) return;
@@ -422,6 +442,7 @@ export function VisionBoardPage() {
     }
 
     async function updateImagePosition(imageId: string, x: number, y: number) {
+        if (isArchive) return;
         const previous = images;
         setImages((current) => current.map((image) => image.id === imageId ? { ...image, x, y } : image));
         const { error: updateError } = await supabase
@@ -432,6 +453,7 @@ export function VisionBoardPage() {
     }
 
     async function updateImageSize(imageId: string, width: number, height: number, x: number, y: number) {
+        if (isArchive) return;
         const previous = images;
         setImages((current) => current.map((image) => image.id === imageId ? { ...image, width, height, x, y } : image));
         const { error: updateError } = await supabase
@@ -460,7 +482,7 @@ export function VisionBoardPage() {
 
     // Stacking order only changes while arranging. Focus alone never touches it.
     function bringImageToFront(imageId: string) {
-        if (!arrangementMode) return;
+        if (!arrangementMode || isArchive) return;
         const current = imagesRef.current;
         const target = current.find((image) => image.id === imageId);
         // an image still uploading has no row in the database yet, so it stays as it is until it is saved
@@ -482,6 +504,7 @@ export function VisionBoardPage() {
     }
 
     async function removeImage(imageId: string) {
+        if (isArchive) { setError(VIEW_ONLY_MESSAGE); return; }
         const index = imagesRef.current.findIndex((item) => item.id === imageId);
         if (index === -1) return;
         const image = imagesRef.current[index];
@@ -639,7 +662,7 @@ export function VisionBoardPage() {
                                             maxHeight={hasCanvas ? canvasSize.height - 16 : undefined}
                                             minWidth={Math.round(96 * boardScale)}
                                             minHeight={Math.round(88 * boardScale)}
-                                            disableDragging={!selected || image.pending || pinchingId === image.id}
+                                            disableDragging={isArchive || !selected || image.pending || pinchingId === image.id}
                                             onDragStart={() => { focusImage(image); bringImageToFront(image.id); }}
                                             // returning false cancels the one-finger drag while two fingers are pinching
                                             onDrag={() => (pinchStartRef.current ? false : undefined)}
@@ -650,7 +673,7 @@ export function VisionBoardPage() {
                                             }}
                                             onResizeStart={() => { focusImage(image); bringImageToFront(image.id); }}
                                             onResizeStop={(_event, _direction, element, _delta, position) => { void updateImageSize(image.id, Math.round(element.offsetWidth / boardScale), Math.round(element.offsetHeight / boardScale), Math.round(position.x / boardScale), Math.round(position.y / boardScale)); }}
-                                            enableResizing={selected && !image.pending ? { top: false, right: false, bottom: false, left: false, topLeft: true, topRight: true, bottomLeft: true, bottomRight: true } : false}
+                                            enableResizing={!isArchive && selected && !image.pending ? { top: false, right: false, bottom: false, left: false, topLeft: true, topRight: true, bottomLeft: true, bottomRight: true } : false}
                                             style={{ zIndex: image.zIndex, willChange: arrangementMode ? 'transform' : 'auto' }}
                                             resizeHandleComponent={selected && !image.pending ? RESIZE_HANDLES : undefined}
                                             className={`vision-image border-4 bg-white ${selected ? 'border-[#c77d99]' : 'border-white'}`}
