@@ -10,8 +10,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png'],
       manifest: {
-        name: 'B\u2009R\u2009E\u2009A\u2009T\u2009H\u2009E',          // غيّري: الاسم الكامل
-        short_name: 'B\u200AR\u200AE\u200AA\u200AT\u200AH\u200AE',            // غيّري: الاسم تحت الأيكون
+        name: 'BREATHE',          // غيّري: الاسم الكامل
+        short_name: 'BREATHE',            // غيّري: الاسم تحت الأيكون
         description: 'A creative digital yearly journal.',
         theme_color: '#fde3e8',           // غيّري: لون التطبيق
         background_color: '#fde3e8',      // غيّري: لون شاشة البداية
