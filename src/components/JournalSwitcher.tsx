@@ -13,10 +13,16 @@ const SOURCES = [
     ['daily_expenses', 'expense_date'],
 ] as const;
 
+// opening a month already saves a row for it, so a month only counts once its planning is finished
+const writtenIn = (table: (typeof SOURCES)[number][0], column: string) => {
+    const query = supabase.from(table).select(column);
+    return table === 'monthly_plans' ? query.eq('is_planned', true) : query;
+};
+
 async function loadPastYears(currentYear: number): Promise<number[]> {
     // 1) the oldest year that has anything in it
     const oldest = await Promise.all(SOURCES.map(async ([table, column]) => {
-        const { data, error } = await supabase.from(table).select(column).order(column, { ascending: true }).limit(1);
+        const { data, error } = await writtenIn(table, column).order(column, { ascending: true }).limit(1);
         if (error) throw error;
         const row = (data as unknown as Array<Record<string, string>> | null)?.[0];
         return row ? Number(row[column].slice(0, 4)) : currentYear;
@@ -27,7 +33,7 @@ async function loadPastYears(currentYear: number): Promise<number[]> {
     // 2) keep only the years the user really used
     const used = await Promise.all(candidates.map(async (year) => {
         const found = await Promise.all(SOURCES.map(async ([table, column]) => {
-            const { data, error } = await supabase.from(table).select(column)
+            const { data, error } = await writtenIn(table, column)
                 .gte(column, `${year}-01-01`).lte(column, `${year}-12-31`).limit(1);
             if (error) throw error;
             return (data?.length ?? 0) > 0;
