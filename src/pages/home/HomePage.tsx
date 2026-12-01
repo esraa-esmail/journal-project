@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
+import { setJournalYear, useJournalYear } from '../../lib/journalYear';
 import { SharedSidebar } from '../../components/SharedSidebar';
 import { ContinueButton } from '../../components/ContinueButton';
 import pinkPaperBackground from './image copy.png';
@@ -261,6 +262,8 @@ export function HomePage() {
   const shellRef = useFitToFrame();
   // [12 حالات الصفحة] useState وuseRef والتنقل
   const navigateRouter = useNavigate();
+  // Home is always the dashboard of today, so its cards open today's year
+  const { currentYear } = useJournalYear();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -556,7 +559,7 @@ export function HomePage() {
                 </DashboardCard>
 
                 {/* [26 كارد Today's Progress] */}
-                <DashboardCard delay={260} onClick={() => navigate('/day')} className="today-progress-card compact-stat-card col-span-2 lg:col-span-2">
+                <DashboardCard delay={260} onClick={() => { setJournalYear(currentYear); navigate('/day'); }} className="today-progress-card compact-stat-card col-span-2 lg:col-span-2">
                   <div className="compact-card-row">
                     <div className="compact-card-main">
                       <p className="compact-label">Today’s Progress</p>
@@ -573,7 +576,7 @@ export function HomePage() {
                 </DashboardCard>
 
                 {/* [27 كارد This Month] */}
-                <DashboardCard delay={340} onClick={() => navigate('/month')} className="month-card compact-stat-card col-span-2 lg:col-span-3">
+                <DashboardCard delay={340} onClick={() => { setJournalYear(currentYear); navigate('/month'); }} className="month-card compact-stat-card col-span-2 lg:col-span-3">
                   <div className="compact-card-row">
                     <div className="compact-card-main">
                       <p className="compact-label">This Month</p>
@@ -2079,4 +2082,3 @@ export function HomePage() {
     </main>
   );
 }
-

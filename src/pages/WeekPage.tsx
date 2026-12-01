@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Menu, Pencil, Plus, Search, Target, Trash2, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { setJournalYear, useJournalYear } from '../lib/journalYear';
 import { WeeklyMoneySummary } from '../components/WeeklyMoneySummary';
 import { SharedSidebar } from '../components/SharedSidebar';
 import { AddButton } from '../components/AddButton';
@@ -47,7 +48,15 @@ const startOfWeek = (date: Date) => { const result = new Date(date); result.setH
 export function WeekPage() {
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
-    const requestedDate = useMemo(() => parseDate(params.get('date')), [params]);
+    const { year, currentYear } = useJournalYear();
+    // no date in the link: today for the current year, or 1 Jan (the first week) for an older chosen year
+    const requestedDate = useMemo(() => {
+        const anchor = year === currentYear ? new Date() : new Date(year, 0, 1, 12);
+        const value = params.get('date');
+        if (!value) return anchor;
+        const parsed = parseDate(value);
+        return parsed.getFullYear() === year ? parsed : anchor;
+    }, [params, year, currentYear]);
     const planningRequired = params.get('planning') === 'required';
     const returnTo = params.get('return') || `/day?date=${dateKey(requestedDate)}`;
     const [offset, setOffset] = useState(0);
@@ -152,6 +161,8 @@ export function WeekPage() {
     }, [monthKey, offset, requestedDate]);
 
     useEffect(() => { void load(); }, [load]);
+    // changing the chosen year drops the week that was open
+    useEffect(() => { setResolvedStart(null); setResolvedEnd(null); setOffset(0); }, [year]);
     useEffect(() => {
         if (!pickerOpen) { pickerScroll.current = 0; return; }
         if (editingGoal) return;
@@ -365,11 +376,15 @@ export function WeekPage() {
 
     // the title size now comes from the .month-title-text CSS (same as the month page), so no auto-fit is needed
 
+    // browsing stops at the edges of the chosen year
+    const canGoPrev = dateKey(addDays(weekStart, -1)) >= dateKey(new Date(year, 0, 1));
+    const canGoNext = dateKey(addDays(weekEnd, 1)) <= dateKey(new Date(year, 11, 31));
     function moveWeek(direction: -1 | 1) {
+        if (direction === -1 ? !canGoPrev : !canGoNext) return;
         const target = addDays(weekStart, direction * 7);
         setResolvedStart(null); setResolvedEnd(null); setOffset(0); setParams({ date: dateKey(target) });
     }
-    function backToThisWeek() { setResolvedStart(null); setResolvedEnd(null); setOffset(0); setParams({ date: dateKey(new Date()) }); }
+    function backToThisWeek() { setJournalYear(currentYear); setResolvedStart(null); setResolvedEnd(null); setOffset(0); setParams({ date: dateKey(new Date()) }); }
     const todayKey = dateKey(new Date());
     const showingToday = todayKey >= dateKey(weekStart) && todayKey <= dateKey(weekEnd);
     const sameMonth = weekStart.getMonth() === weekEnd.getMonth();
@@ -439,11 +454,11 @@ export function WeekPage() {
                     onPointerCancel={() => { swipeStartX.current = null; }}
                     aria-label="Change planning week"
                 >
-                    <button type="button" onClick={() => moveWeek(-1)} aria-label="Previous week" className="grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronLeft className="size-4" /></button>
+                    <button type="button" onClick={() => moveWeek(-1)} disabled={!canGoPrev} aria-label="Previous week" className="disabled:cursor-default disabled:opacity-40 grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronLeft className="size-4" /></button>
                     <div className="select-none text-center">
                         <h1 ref={titleRef} className="month-title-text relative m-0 whitespace-nowrap font-normal leading-none" style={{ fontFamily: WEEK_TITLE_FONT, color: WEEK_TITLE_COLOR, letterSpacing: '.04em' }}>{rangeLabel}</h1>
                     </div>
-                    <button type="button" onClick={() => moveWeek(1)} aria-label="Next week" className="grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronRight className="size-4" /></button>
+                    <button type="button" onClick={() => moveWeek(1)} disabled={!canGoNext} aria-label="Next week" className="disabled:cursor-default disabled:opacity-40 grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronRight className="size-4" /></button>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                     <AddButton onClick={() => { setPickerOpen(true); setAddedCount(0); setSearch(''); setEditingGoal(null); }} ariaLabel="Add a goal to this week" className="vision-quick-add" />
