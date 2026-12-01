@@ -651,6 +651,11 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             goToVisionBoard();
             return;
         }
+        // flipped to another month during required planning: go back to the required one, mark nothing
+        if (requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth) && selectedMonthKey.slice(0, 7) !== requestedMonth) {
+            setCalendarCursor(new Date(`${requestedMonth}-01T12:00:00`));
+            return;
+        }
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) { setError('Please sign in again.'); return; }
         const { error: monthFinishError } = await supabase
@@ -1766,4 +1771,3 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         </main>
     );
 }
-
