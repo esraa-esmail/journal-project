@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useJournalYear } from '../lib/journalYear';
 import { MoneyJar3D, formatMoney } from './MoneyJar3D';
 import moneyBackdrop from './week-modal-bg.jpg';
 
@@ -53,6 +54,8 @@ const FIELD = 'h-10 min-w-0 rounded-xl border border-[#e6ccd2] bg-white/95 px-3 
 // The money screen: a card on the dimmed, blurred page, with the available amount, the savings goal and the fixed commitments.
 export function MonthMoneySetup({ month, onClose }: { month: string; onClose: () => void }) {
     const monthKey = `${month.slice(0, 7)}-01`;
+    // a past year is view only
+    const { isArchive } = useJournalYear();
     const [amount, setAmount] = useState('');
     const [savedAmount, setSavedAmount] = useState(0);
     const [goal, setGoal] = useState('');
@@ -218,7 +221,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
     const remaining = cents(savedAmount - commitmentsTotal - expensesTotal);
 
     async function savePlan() {
-        if (savingPlan || !loaded) return;
+        if (isArchive || savingPlan || !loaded) return;
         if (amount.trim() === '') { showMessage('Enter the available amount first', false); return; }
         const value = Number(amount);
         if (!isValidAmount(value)) { showMessage('Enter a valid amount', false); return; }
@@ -241,7 +244,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
 
     // how much the person wants to keep this month: the overview shows a sticker when what is left reaches it
     async function saveGoal() {
-        if (savingGoal || !loaded) return;
+        if (isArchive || savingGoal || !loaded) return;
         if (!planExists) { showMessage('Save the available amount first', false); return; }
         const value = goal.trim() === '' ? 0 : Number(goal);
         if (!isValidAmount(value)) { showMessage('Enter a valid amount', false); return; }
@@ -265,7 +268,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
 
     async function saveCommitment() {
         const value = cents(Number(fixedAmount));
-        if (savingCommitment || !loaded || !title.trim() || !Number.isFinite(value) || value <= 0) return;
+        if (isArchive || savingCommitment || !loaded || !title.trim() || !Number.isFinite(value) || value <= 0) return;
         setSavingCommitment(true); showMessage('');
         const savedTitle = title.trim();
         try {
@@ -283,7 +286,7 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
     }
 
     async function removeCommitment(item: Commitment) {
-        if (removing.current.has(item.id)) return; // ignore double taps
+        if (isArchive || removing.current.has(item.id)) return; // ignore double taps
         removing.current.add(item.id);
         const index = commitments.findIndex(value => value.id === item.id);
         setCommitments(current => current.filter(value => value.id !== item.id));
@@ -372,16 +375,16 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
                             <div className="money-rise min-w-0" style={{ animationDelay: '500ms' }}>
                                 <label htmlFor="money-setup-amount" className="ms-light block text-sm font-bold">Available this month</label>
                                 <div className={PILL}>
-                                    <input id="money-setup-amount" type="number" min="0" inputMode="decimal" value={amount} onChange={event => { amountDirty.current = true; setAmount(event.target.value); }} onKeyDown={event => { if (event.key === 'Enter') void savePlan(); }} className="h-10 min-w-0 flex-1 bg-transparent text-lg font-bold tabular-nums text-[#493038] outline-none" aria-label="Available amount" />
+                                    <input id="money-setup-amount" readOnly={isArchive} type="number" min="0" inputMode="decimal" value={amount} onChange={event => { amountDirty.current = true; setAmount(event.target.value); }} onKeyDown={event => { if (event.key === 'Enter') void savePlan(); }} className="h-10 min-w-0 flex-1 bg-transparent text-lg font-bold tabular-nums text-[#493038] outline-none" aria-label="Available amount" />
                                     <span className="px-2 text-xs font-bold text-[#9b6171]">{currency}</span>
-                                    <button type="button" onClick={() => void savePlan()} disabled={savingPlan || !loaded} className="ms-orb ms-orb-purple size-10 shrink-0" aria-label="Save available amount">{savingPlan ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>
+                                    {!isArchive && <button type="button" onClick={() => void savePlan()} disabled={savingPlan || !loaded} className="ms-orb ms-orb-purple size-10 shrink-0" aria-label="Save available amount">{savingPlan ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>}
                                 </div>
 
                                 <label htmlFor="money-setup-goal" className="ms-light mt-3 block text-sm font-bold">How much do you want to save this month?</label>
                                 <div className={PILL}>
-                                    <input id="money-setup-goal" type="number" min="0" inputMode="decimal" value={goal} onChange={event => { goalDirty.current = true; setGoal(event.target.value); }} onKeyDown={event => { if (event.key === 'Enter') void saveGoal(); }} placeholder="Savings goal" className="h-10 min-w-0 flex-1 bg-transparent text-lg font-bold tabular-nums text-[#493038] outline-none placeholder:text-[#b99ba3]" aria-label="Savings goal" />
+                                    <input id="money-setup-goal" readOnly={isArchive} type="number" min="0" inputMode="decimal" value={goal} onChange={event => { goalDirty.current = true; setGoal(event.target.value); }} onKeyDown={event => { if (event.key === 'Enter') void saveGoal(); }} placeholder="Savings goal" className="h-10 min-w-0 flex-1 bg-transparent text-lg font-bold tabular-nums text-[#493038] outline-none placeholder:text-[#b99ba3]" aria-label="Savings goal" />
                                     <span className="px-2 text-xs font-bold text-[#9b6171]">{currency}</span>
-                                    <button type="button" onClick={() => void saveGoal()} disabled={savingGoal || !loaded} className="ms-orb ms-orb-green size-10 shrink-0" aria-label="Save savings goal">{savingGoal ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>
+                                    {!isArchive && <button type="button" onClick={() => void saveGoal()} disabled={savingGoal || !loaded} className="ms-orb ms-orb-green size-10 shrink-0" aria-label="Save savings goal">{savingGoal ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>}
                                 </div>
 
                                 <div className="ms-stats mt-3">
@@ -393,17 +396,17 @@ export function MonthMoneySetup({ month, onClose }: { month: string; onClose: ()
                         <section className="money-rise mt-3 min-w-0" style={{ animationDelay: '900ms' }}>
                             <div className="flex items-center justify-between gap-3">
                                 <div><h3 className="ms-pink text-[1.6rem]">Fixed commitments</h3><p className="ms-light m-0 mt-1 text-xs font-bold">{commitments.length ? `${commitments.length} saved · ${formatMoney(commitmentsTotal, currency)}` : 'Add bills you pay every month'}</p></div>
-                                <button type="button" onClick={() => setHasCommitments(true)} className="ms-orb ms-orb-purple size-14 shrink-0 content-center text-[11px] font-bold" aria-label="Add commitment"><Plus className="size-5" />Add</button>
+                                {!isArchive && <button type="button" onClick={() => setHasCommitments(true)} className="ms-orb ms-orb-purple size-14 shrink-0 content-center text-[11px] font-bold" aria-label="Add commitment"><Plus className="size-5" />Add</button>}
                             </div>
 
-                            {hasCommitments && <div className="ms-form money-rise mt-2">
+                            {!isArchive && hasCommitments && <div className="ms-form money-rise mt-2">
                                 <input value={title} onChange={event => setTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void saveCommitment(); }} placeholder="Commitment name" aria-label="Commitment name" className={FIELD} />
                                 <input type="number" min="0" inputMode="decimal" value={fixedAmount} onChange={event => setFixedAmount(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void saveCommitment(); }} placeholder="Amount" aria-label="Commitment amount" className={FIELD} />
                                 <button type="button" onClick={() => void saveCommitment()} disabled={savingCommitment || !loaded || !title.trim() || !(Number(fixedAmount) > 0)} className="ms-orb ms-orb-green size-12" aria-label="Save commitment">{savingCommitment ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-5" />}</button>
                             </div>}
 
                             <div className="ms-list mt-2">
-                                {commitments.map((item, index) => <div key={item.id} className="ms-bubble money-rise flex min-h-[46px] min-w-0 items-center gap-2 px-3.5 py-1.5 text-xs" style={{ '--blob': BLOBS[index % BLOBS.length], animationDelay: `${index * 80}ms` } as CSSProperties}><span className="min-w-0 flex-1 break-words text-[13px] font-bold">{item.title}</span><b className="max-w-[42%] shrink-0 truncate tabular-nums">{formatMoney(item.amount, currency)}</b><button type="button" onClick={() => void removeCommitment(item)} className="grid size-8 shrink-0 place-items-center rounded-full text-[#a43b48] transition hover:bg-white/50" aria-label={`Delete ${item.title}`}><Trash2 className="size-4" /></button></div>)}
+                                {commitments.map((item, index) => <div key={item.id} className="ms-bubble money-rise flex min-h-[46px] min-w-0 items-center gap-2 px-3.5 py-1.5 text-xs" style={{ '--blob': BLOBS[index % BLOBS.length], animationDelay: `${index * 80}ms` } as CSSProperties}><span className="min-w-0 flex-1 break-words text-[13px] font-bold">{item.title}</span><b className="max-w-[42%] shrink-0 truncate tabular-nums">{formatMoney(item.amount, currency)}</b>{!isArchive && <button type="button" onClick={() => void removeCommitment(item)} className="grid size-8 shrink-0 place-items-center rounded-full text-[#a43b48] transition hover:bg-white/50" aria-label={`Delete ${item.title}`}><Trash2 className="size-4" /></button>}</div>)}
                                 {!commitments.length && <p className="ms-light m-0 py-3 text-center text-xs font-bold italic">No fixed commitments yet.</p>}
                             </div>
                         </section>

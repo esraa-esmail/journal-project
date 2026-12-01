@@ -17,6 +17,7 @@ import moneyBag from './money-bag.png';
 import trophyImg from './trophy.png';
 import sparklesImg from './sparkles.png';
 import { supabase } from '../lib/supabase';
+import { useJournalYear } from '../lib/journalYear';
 
 type Goal = { id: string; text: string; done: boolean };
 type Category = { id: string; name: string; color: string; goals: Goal[] };
@@ -289,12 +290,14 @@ export function MonthlyOverviewButton({ monthKey, openSignal = 0, hideTrigger = 
 }
 
 function MonthlyOverviewModal({ monthKey: _openedFrom, onClose }: { monthKey: string; onClose: () => void }) {
-    // always opens on the current month; the arrows in the header move to the other months
-    const [monthKey, setMonthKey] = useState(() => `${todayKey().slice(0, 7)}-01`);
+    // opens on the current month, or on January of a past year; the arrows move inside that year
+    const { year: journalYear, isArchive } = useJournalYear();
+    const [monthKey, setMonthKey] = useState(() => isArchive ? `${journalYear}-01-01` : `${todayKey().slice(0, 7)}-01`);
     const monthSwipeStartX = useRef<number | null>(null);
     const goToMonth = (delta: number) => {
         const [year, month] = monthKey.slice(0, 7).split('-').map(Number);
         const target = new Date(year, month - 1 + delta, 1);
+        if (target.getFullYear() !== year) return;
         setData(null);
         setAchievements([]);
         setMemories([]);
