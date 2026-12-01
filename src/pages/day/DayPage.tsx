@@ -199,7 +199,7 @@ export function DayPage() {
       supabase.from('weekly_tasks').select('id,title,is_done,priority,source,sort_order,monthly_categories(name)').eq('user_id', user.id).eq('task_date', day).order('sort_order').order('created_at'),
       supabase.from('daily_entries').select('moods,energy,priority_text,priority_done,win_text,heavy_text,sweet_text,gratitude_text').eq('user_id', user.id).eq('entry_date', day).maybeSingle(),
       supabase.from('brain_dump_items').select('id,body,status').eq('user_id', user.id).eq('status', 'note').order('created_at'), // every thought still waiting, from any day
-      supabase.from('self_care_items').select('id,title,is_pinned,start_date').eq('user_id', user.id).eq('active', true).or(`is_pinned.eq.true,start_date.eq.${day}`).order('is_pinned', { ascending: false }).order('created_at'),
+      supabase.from('self_care_items').select('id,title,is_pinned,start_date').eq('user_id', user.id).eq('active', true).or(`and(is_pinned.eq.true,start_date.gte.${day.slice(0, 4)}-01-01,start_date.lte.${day.slice(0, 4)}-12-31),start_date.eq.${day}`).order('is_pinned', { ascending: false }).order('created_at'),
       supabase.from('self_care_checks').select('item_id,is_done').eq('user_id', user.id).eq('check_date', day),
       supabase.from('monthly_money_plans').select('starting_amount').eq('user_id', user.id).eq('plan_month', month).maybeSingle(),
       supabase.from('daily_expenses').select('amount').eq('user_id', user.id).gte('expense_date', month).lte('expense_date', day),
