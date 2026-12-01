@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { useJournalYear } from '../../lib/journalYear';
 import { touchLastSeen } from '../../lib/push';
 
 const PAGE_META: Record<string, { type: string; title: string }> = {
@@ -20,6 +21,7 @@ export function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [gateChecking, setGateChecking] = useState(true);
+  const { isArchive } = useJournalYear();
 
   // remember when the app was last opened (for the "come back" reminder)
   useEffect(() => {
@@ -132,13 +134,19 @@ export function MainLayout() {
       setGateChecking(false);
     }
 
+    // a past year is view only: no forced planning there
+    if (isArchive) {
+      setGateChecking(false);
+      return;
+    }
+
     setGateChecking(true);
     void enforcePlanningGate();
 
     return () => {
       cancelled = true;
     };
-  }, [location.pathname, location.search, navigate]);
+  }, [isArchive, location.pathname, location.search, navigate]);
 
   useEffect(() => {
     if (gateChecking) return;
@@ -179,4 +187,3 @@ export function MainLayout() {
     </main>
   );
 }
-

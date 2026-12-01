@@ -10,6 +10,7 @@ import { Check, ChevronLeft, ChevronRight, Menu, Plus, Target, Repeat2, X } from
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Rnd } from 'react-rnd';
 import { supabase } from '../../lib/supabase';
+import { useJournalYear } from '../../lib/journalYear';
 import { MonthlyOverviewButton } from '../MonthlyOverviewPage';
 import { useMoneyPanel } from '../../components/MonthMoneySetup';
 import { SharedSidebar } from '../../components/SharedSidebar';
@@ -328,16 +329,27 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const navigate = useNavigate();
     const location = useLocation();
     const [params] = useSearchParams();
-    const requiredPlanning = params.get('planning') === 'required';
+    // a year picked from My Journal that is not the current one is view only
+    const { year: journalYear, isArchive } = useJournalYear();
+    const requiredPlanning = !isArchive && params.get('planning') === 'required';
     const requestedMonth = params.get('month');
     const returnTo = params.get('return');
     const requestedDay = returnTo?.match(/date=(\d{4}-\d{2}-\d{2})/)?.[1] ?? `${requestedMonth ?? new Date().toISOString().slice(0, 7)}-01`;
     const monthSwipeStartX = useRef<number | null>(null);
     const [calendarCursor, setCalendarCursor] = useState(
-        () => requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth)
-            ? new Date(`${requestedMonth}-01T12:00:00`)
-            : new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+        () => isArchive
+            ? new Date(journalYear, 0, 1)
+            : requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth)
+                ? new Date(`${requestedMonth}-01T12:00:00`)
+                : new Date(new Date().getFullYear(), new Date().getMonth(), 1),
     );
+    // switching year: a past year opens on January, going back opens the current month
+    const [shownJournalYear, setShownJournalYear] = useState(journalYear);
+    if (shownJournalYear !== journalYear) {
+        setShownJournalYear(journalYear);
+        const today = new Date();
+        setCalendarCursor(isArchive ? new Date(journalYear, 0, 1) : new Date(today.getFullYear(), today.getMonth(), 1));
+    }
     const currentYear = calendarCursor.getFullYear();
     const selectedMonthKey = `${currentYear}-${String(calendarCursor.getMonth() + 1).padStart(2, '0')}-01`;
     const currentMonthLabel = calendarCursor.toLocaleDateString('en', { month: 'long', year: 'numeric' });
@@ -406,6 +418,14 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     const layoutRef = useRef<HTMLDivElement>(null);
     const [continueLeft, setContinueLeft] = useState<number | null>(null);
     const [sidebarInset, setSidebarInset] = useState(0);
+
+    useEffect(() => {
+        setSelectedId(null);
+        setQuickAdd(null);
+        setSpotlight(null);
+        setEditingGoal(null);
+        setGoalPendingDelete(null);
+    }, [journalYear]);
 
     useEffect(() => {
         const blockMove = (event: TouchEvent) => {
@@ -514,18 +534,35 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             return;
         }
 
-        const { data: journal, error: journalError } = await supabase
-            .from('monthly_plans')
-            .upsert(
-                {
-                    user_id: user.id,
-                    plan_month: selectedMonthKey,
-                    updated_at: new Date().toISOString(),
-                },
-                { onConflict: 'user_id,plan_month' },
-            )
-            .select('id')
-            .single();
+        // a past year only reads: looking at a month never creates it
+        const { data: journal, error: journalError } = isArchive
+            ? await supabase
+                .from('monthly_plans')
+                .select('id')
+                .eq('user_id', user.id)
+                .eq('plan_month', selectedMonthKey)
+                .maybeSingle()
+            : await supabase
+                .from('monthly_plans')
+                .upsert(
+                    {
+                        user_id: user.id,
+                        plan_month: selectedMonthKey,
+                        updated_at: new Date().toISOString(),
+                    },
+                    { onConflict: 'user_id,plan_month' },
+                )
+                .select('id')
+                .single();
+
+        if (isArchive && !journalError && !journal) {
+            setUserId(user.id);
+            setJournalId(null);
+            setCategories([]);
+            writeMonthCache([], null, user.id);
+            setLoadingMonth(false);
+            return;
+        }
 
         if (journalError || !journal) {
             setError(journalError?.message ?? 'Could not load the journal.');
@@ -543,7 +580,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
             return;
         }
 
-        if (!categoryRows || categoryRows.length === 0) {
+        if (!isArchive && (!categoryRows || categoryRows.length === 0)) {
             const { data: insertedCategories, error: insertError } =
                 await supabase
                     .from('monthly_categories')
@@ -567,7 +604,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
 
         const rows = ((categoryRows ?? []) as CategoryRow[]).sort((a, b) => a.position - b.position);
         const legacyRows = rows.filter((category) => normalizeCategoryName(category.name) !== category.name);
-        if (legacyRows.length > 0) {
+        if (!isArchive && legacyRows.length > 0) {
             const renameResults = await Promise.all(
                 legacyRows.map((category) =>
                     supabase
@@ -633,7 +670,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         setCategories(loadedCategories);
         writeMonthCache(loadedCategories, journal.id, user.id);
         setLoadingMonth(false);
-    }, [selectedMonthKey, writeMonthCache]);
+    }, [isArchive, selectedMonthKey, writeMonthCache]);
 
     useEffect(() => {
         const cached = readYearCache(cacheKey);
@@ -771,6 +808,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
         longPress.current = null;
     }
     function bubblePointerDown(event: ReactPointerEvent<HTMLElement>, id: string) {
+        if (isArchive) return;
         if ((event.target as HTMLElement).closest('[data-category-action], [contenteditable], input, .bubble-rotate-handle')) return;
         // pressing another bubble drops the selection of the previous one
         if (selectedId && selectedId !== id) setSelectedId(null);
@@ -984,6 +1022,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function saveGoal(categoryId: string, textOverride?: string, config?: { itemType: 'goal' | 'habit'; scheduleType: 'daily' | 'specific_days' | 'times_per_week'; times: number; weekdays: number[] }) {
+        if (isArchive) return;
         const text = (textOverride ?? drafts[categoryId] ?? '').trim();
         const category = categories.find((item) => item.id === categoryId);
         if (!text || !category || !userId) return;
@@ -1032,6 +1071,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function toggleGoal(categoryId: string, goalId: string) {
+        if (isArchive) return;
         const goal = categories
             .find((item) => item.id === categoryId)
             ?.goals.find((item) => item.id === goalId);
@@ -1072,6 +1112,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function saveGoalEdit() {
+        if (isArchive) return;
         if (!editingGoal) return;
         const currentEdit = editingGoal;
         const text = currentEdit.text.trim();
@@ -1108,6 +1149,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function removeGoal(categoryId: string, goalId: string) {
+        if (isArchive) return;
         const previous = categories;
         updateCategories((current) =>
             current.map((category) =>
@@ -1135,6 +1177,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function renameCategory(id: string, newName: string) {
+        if (isArchive) return;
         const cleanName = newName.trim();
         const category = categories.find((item) => item.id === id);
         if (!category || !cleanName || cleanName === category.name) return;
@@ -1160,6 +1203,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function removeCategory(id: string) {
+        if (isArchive) return;
         const previous = categories;
         updateCategories((current) =>
             current.filter((category) => category.id !== id),
@@ -1218,6 +1262,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     async function addCategory() {
+        if (isArchive) return;
         if (!journalId || !userId) return;
 
         const { data, error: insertError } = await supabase
@@ -1257,7 +1302,10 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
     }
 
     function moveMonth(offset: number) {
-        setCalendarCursor((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
+        setCalendarCursor((current) => {
+            const next = new Date(current.getFullYear(), current.getMonth() + offset, 1);
+            return next.getFullYear() === current.getFullYear() ? next : current;
+        });
     }
 
     function startMonthSwipe(event: ReactPointerEvent<HTMLElement>) {
@@ -1461,7 +1509,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                         <button type="button" onClick={() => moveMonth(1)} aria-label="Next month" className="grid size-7 shrink-0 place-items-center rounded-full border border-[#ecbfce] bg-white/90 text-[#9a5470] shadow-[0_4px_12px_rgba(120,60,80,.22)] transition hover:bg-white sm:size-9"><ChevronRight className="size-4" /></button>
                     </div>
                     <div className="ml-auto flex shrink-0 items-center gap-2">
-                        <AddButton onClick={() => void addCategory()} ariaLabel="Add category" className="vision-quick-add" />
+                        {!isArchive && <AddButton onClick={() => void addCategory()} ariaLabel="Add category" className="vision-quick-add" />}
                     </div>
                 </header>
 
@@ -1483,12 +1531,12 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
 
                         <div className="mind-map-board" ref={setBoardEl} onPointerDown={(event) => { if (!(event.target as HTMLElement).closest('.mind-rnd')) setSelectedId(null); }}>
                             {spotlight && (quickAdd?.categoryId ?? openId) && <><style>{`.mind-rnd:has([data-bubble-id="${quickAdd?.categoryId ?? openId}"]){z-index:6000!important}`}</style><span aria-hidden="true" className="board-spot-dim" /></>}
-                            <p className="gesture-hint">Long-press a bubble to resize or rotate it</p>
+                            {!isArchive && <p className="gesture-hint">Long-press a bubble to resize or rotate it</p>}
                             <Rnd
                                 className={`mind-rnd ${selectedId === '__brain' ? 'is-selected' : ''}`}
                                 dragHandleClassName="mind-drag-surface"
                                 cancel=".brain-rotate-handle"
-                                disableDragging={false}
+                                disableDragging={isArchive}
                                 size={{ width: Math.round(brainBox.width), height: Math.round(brainBox.height) }}
                                 position={{ x: Math.round(brainBox.x), y: Math.round(brainBox.y) }}
                                 lockAspectRatio={BRAIN_ASPECT}
@@ -1515,7 +1563,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                 <div
                                     className={`mind-brain mind-drag-surface ${draggingBrain ? 'is-dragging' : ''}`}
                                     style={{ '--brain-rotation': `${brainLayout.rotation ?? 0}deg` } as CSSProperties}
-                                    onPointerDown={() => setSelectedId('__brain')}
+                                    onPointerDown={() => { if (!isArchive) setSelectedId('__brain'); }}
                                     aria-label="Move and resize brain image"
                                 >
                                     <img src={brainMind} alt="" draggable={false} />
@@ -1550,7 +1598,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                         lockAspectRatio={BUBBLE_ASPECT}
                                         minWidth={Math.round(boardUnit * 0.12)}
                                         maxWidth={Math.round(Math.min(boardSize.w, boardSize.h * BUBBLE_ASPECT))}
-                                        disableDragging={openId !== null}
+                                        disableDragging={isArchive || openId !== null}
                                         enableResizing={selectedId === category.id && openId === null ? { top: false, right: false, bottom: false, left: false, topLeft: true, topRight: true, bottomLeft: true, bottomRight: true } : false}
                                         resizeHandleComponent={{ topLeft: <span className="rnd-dot" />, topRight: <span className="rnd-dot" />, bottomLeft: <span className="rnd-dot" />, bottomRight: <span className="rnd-dot" /> }}
                                         resizeHandleClasses={{ topLeft: 'rnd-resize-handle', topRight: 'rnd-resize-handle', bottomLeft: 'rnd-resize-handle', bottomRight: 'rnd-resize-handle' }}
@@ -1574,6 +1622,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                             onFocus={(event) => { lastBubbleFocusRef.current = event.currentTarget; }}
                                             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); lastBubbleFocusRef.current = event.currentTarget; setOpenId(category.id); } }}
                                             className={`mind-bubble mind-drag-surface ${receivingId === category.id ? 'is-receiving' : ''} ${category.goals.length > 0 && category.goals.every((goal) => goal.done) ? 'is-complete' : ''} ${draggingId === category.id ? 'is-dragging' : ''}`}
+                                            onClick={isArchive ? () => openGoalPanel(category.id) : undefined}
                                             onPointerDown={(event) => bubblePointerDown(event, category.id)}
                                             onPointerMove={bubblePointerMove}
                                             onPointerUp={cancelLongPress}
@@ -1595,9 +1644,9 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                                 <span
                                                     id={`bubble-name-${category.id}`}
                                                     dir="auto"
-                                                    contentEditable
+                                                    contentEditable={!isArchive}
                                                     suppressContentEditableWarning
-                                                    onClick={(event) => event.stopPropagation()}
+                                                    onClick={(event) => { if (!isArchive) event.stopPropagation(); }}
                                                     onPaste={(event) => { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); }}
                                                     onFocus={() => setEditingCategoryId(category.id)}
                                                     onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }}
@@ -1620,11 +1669,13 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                                     <span className="bubble-meter-track"><span style={{ width: `${progressPercent(category.goals)}%`, backgroundColor: category.accentColor }} /></span>
                                                     <span className="bubble-meter-label">{progressPercent(category.goals)}%</span>
                                                 </div>
-                                                <div className="bubble-actions" data-category-action>
-                                                    <button type="button" title="Add goal" aria-label={`Add goal to ${category.name}`} onClick={(event) => { event.stopPropagation(); openQuickAdd(category.id); }}><Plus className="size-4" /></button>
-                                                    <button type="button" title="Rename" aria-label={`Rename ${category.name}`} onClick={(event) => { event.stopPropagation(); startCategoryRename(category.id); }}><EditIcon /></button>
-                                                    <button type="button" title="Delete" aria-label={`Delete ${category.name}`} className="bubble-action-delete" onClick={(event) => { event.stopPropagation(); confirmRemoveCategory(category); }}><TrashIcon /></button>
-                                                </div>
+                                                {!isArchive && (
+                                                    <div className="bubble-actions" data-category-action>
+                                                        <button type="button" title="Add goal" aria-label={`Add goal to ${category.name}`} onClick={(event) => { event.stopPropagation(); openQuickAdd(category.id); }}><Plus className="size-4" /></button>
+                                                        <button type="button" title="Rename" aria-label={`Rename ${category.name}`} onClick={(event) => { event.stopPropagation(); startCategoryRename(category.id); }}><EditIcon /></button>
+                                                        <button type="button" title="Delete" aria-label={`Delete ${category.name}`} className="bubble-action-delete" onClick={(event) => { event.stopPropagation(); confirmRemoveCategory(category); }}><TrashIcon /></button>
+                                                    </div>
+                                                )}
                                             </div>
                                             {category.goals.length > 0 && category.goals.every((goal) => goal.done) && (
                                                 <span className="bubble-stamp" style={{ '--stamp-color': category.accentColor } as CSSProperties}><Check strokeWidth={3} />Completed</span>
@@ -1680,6 +1731,7 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                         <li key={goal.id} className="goal-line flex items-center gap-2">
                                             <button
                                                 type="button"
+                                                disabled={isArchive}
                                                 onClick={() => { void toggleGoal(openCategory.id, goal.id); }}
                                                 aria-label={goal.done ? `Mark ${goal.text} as incomplete` : `Mark ${goal.text} as complete`}
                                                 className="flex size-5 shrink-0 items-center justify-center rounded-full border focus:outline-none focus:ring-2 focus:ring-[#c9989e]"
@@ -1709,8 +1761,8 @@ export function CategoryGrid({ goToVisionBoard }: CategoryGridProps) {
                                                     </span>
                                                 </div>
                                             )}
-                                            <button type="button" title="Edit goal" aria-label={`Edit ${goal.text}`} onClick={() => startGoalEdit(openCategory.id, goal)} className="flex size-10 shrink-0 items-center justify-center rounded-full text-[#906e6b] transition hover:bg-white hover:text-[#633844] focus:outline-none focus:ring-2 focus:ring-[#c9989e]"><EditIcon /></button>
-                                            <button type="button" title="Delete goal" aria-label={`Delete ${goal.text}`} onClick={() => setGoalPendingDelete({ categoryId: openCategory.id, goalId: goal.id, text: goal.text })} className="flex size-10 shrink-0 items-center justify-center rounded-full text-[#ad7777] transition hover:bg-[#f8e4e3] hover:text-[#8d4448] focus:outline-none focus:ring-2 focus:ring-[#c9989e]"><TrashIcon /></button>
+                                            {!isArchive && <button type="button" title="Edit goal" aria-label={`Edit ${goal.text}`} onClick={() => startGoalEdit(openCategory.id, goal)} className="flex size-10 shrink-0 items-center justify-center rounded-full text-[#906e6b] transition hover:bg-white hover:text-[#633844] focus:outline-none focus:ring-2 focus:ring-[#c9989e]"><EditIcon /></button>}
+                                            {!isArchive && <button type="button" title="Delete goal" aria-label={`Delete ${goal.text}`} onClick={() => setGoalPendingDelete({ categoryId: openCategory.id, goalId: goal.id, text: goal.text })} className="flex size-10 shrink-0 items-center justify-center rounded-full text-[#ad7777] transition hover:bg-[#f8e4e3] hover:text-[#8d4448] focus:outline-none focus:ring-2 focus:ring-[#c9989e]"><TrashIcon /></button>}
                                         </li>
                                     );
                                 })}
