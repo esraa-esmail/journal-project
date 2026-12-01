@@ -108,6 +108,38 @@ export async function storeFutureMessage(letter: { id: string; text: string; ope
         window.dispatchEvent(new Event('future-message-saved'));
     }
 }
+// a month has an overview only if something was written in it: a goal, a task or a reflection
+// (opening a month is not enough, it only creates the empty categories)
+async function monthHasOverview(userId: string, month: Date) {
+    const first = monthStart(month);
+    const next = monthStart(new Date(month.getFullYear(), month.getMonth() + 1, 1));
+    const results = await Promise.all([
+        supabase.from('monthly_goals')
+            .select('id,monthly_categories!inner(monthly_plans!inner(plan_month))')
+            .eq('user_id', userId)
+            .eq('monthly_categories.monthly_plans.plan_month', first)
+            .limit(1),
+        supabase.from('weekly_tasks')
+            .select('id')
+            .eq('user_id', userId)
+            .gte('task_date', first)
+            .lt('task_date', next)
+            .limit(1),
+        supabase.from('monthly_reflections')
+            .select('plan_month')
+            .eq('user_id', userId)
+            .eq('plan_month', first)
+            .neq('reflection_text', '')
+            .limit(1),
+    ]);
+    if (results.some((result) => (result.data?.length ?? 0) > 0)) return true;
+    const failed = results.find((result) => result.error);
+    if (failed) {
+        console.error('Failed to check the monthly overview:', failed.error);
+        return null; // not known: keep what was shown before
+    }
+    return false;
+}
 function formatTime(time: string | null) {
     if (!time) return 'Appointment is due';
     const [hours, minutes] = time.slice(0, 5).split(':').map(Number);
@@ -120,6 +152,7 @@ export function useSmartNotifications() {
     const [moneyReady, setMoneyReady] = useState<boolean | null>(null); // is this month's money set? null = not known yet
     const [futureMessages, setFutureMessages] = useState<StoredFutureMessage[]>([]);
     const [dataYears, setDataYears] = useState<Set<number>>(new Set()); // last year and this year, only if the user used them
+    const [overviewMonths, setOverviewMonths] = useState<Record<string, boolean>>({}); // which months have something to show
     const [readKeys, setReadKeys] = useState<Set<string>>(() => readLocalKeys());
     const [loading, setLoading] = useState(true);
     const [tick, setTick] = useState(0);
@@ -183,6 +216,16 @@ export function useSmartNotifications() {
         }
         if (!moneyResult.error) setMoneyReady(Number(moneyResult.data?.starting_amount ?? 0) > 0);
         if (!yearsResult.error) setDataYears(new Set((yearsResult.data ?? []).map((row) => Number(String(row.plan_month).slice(0, 4)))));
+        const months = [new Date(now.getFullYear(), now.getMonth() - 1, 1), new Date(now.getFullYear(), now.getMonth(), 1)];
+        const found = await Promise.all(months.map((month) => monthHasOverview(user.id, month)));
+        setOverviewMonths((previous) => {
+            const next = { ...previous };
+            months.forEach((month, index) => {
+                const has = found[index];
+                if (has !== null) next[monthKey(month)] = has;
+            });
+            return next;
+        });
         loadedOnce.current = true;
         setLoading(false);
     }, []);
@@ -270,15 +313,17 @@ export function useSmartNotifications() {
         const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
         const previousKey = monthKey(previousMonth);
         const previousName = previousMonth.toLocaleDateString('en', { month: 'long', year: 'numeric' });
-        items.push({
-            id: `overview:${previousKey}`,
-            kind: 'overview',
-            title: 'Your monthly overview is ready',
-            detail: `Look back at what moved and grew in ${previousName}`,
-            href: '/month#monthly-overview',
-            dueAt: monthEnd(previousMonth).toISOString(),
-        });
-        if (now.getTime() >= monthEnd(now).getTime()) {
+        if (overviewMonths[previousKey]) {
+            items.push({
+                id: `overview:${previousKey}`,
+                kind: 'overview',
+                title: 'Your monthly overview is ready',
+                detail: `Look back at what moved and grew in ${previousName}`,
+                href: '/month#monthly-overview',
+                dueAt: monthEnd(previousMonth).toISOString(),
+            });
+        }
+        if (overviewMonths[currentMonth] && now.getTime() >= monthEnd(now).getTime()) {
             items.push({
                 id: `overview:${currentMonth}`,
                 kind: 'overview',
@@ -306,7 +351,7 @@ export function useSmartNotifications() {
         return items
             .filter((item) => item.kind === 'money' || !readKeys.has(item.id))
             .sort((a, b) => Date.parse(b.dueAt) - Date.parse(a.dueAt));
-    }, [appointments, futureMessages, monthlyPlan, moneyReady, dataYears, readKeys, tick]);
+    }, [appointments, futureMessages, monthlyPlan, moneyReady, dataYears, overviewMonths, readKeys, tick]);
 
     const markRead = useCallback(async (notification: SmartNotification) => {
         if (notification.kind === 'money') return; // the money reminder only goes away once the money is set
