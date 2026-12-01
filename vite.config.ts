@@ -10,11 +10,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png'],
       manifest: {
-        name: 'Journal Project',          // غيّري: الاسم الكامل
-        short_name: 'Journal',            // غيّري: الاسم تحت الأيكون
+        name: 'B\u2009R\u2009E\u2009A\u2009T\u2009H\u2009E',          // غيّري: الاسم الكامل
+        short_name: 'B\u2009R\u2009E\u2009A\u2009T\u2009H\u2009E',            // غيّري: الاسم تحت الأيكون
         description: 'A creative digital yearly journal.',
-        theme_color: '#ffffff',           // غيّري: لون التطبيق
-        background_color: '#ffffff',      // غيّري: لون شاشة البداية
+        theme_color: '#fde3e8',           // غيّري: لون التطبيق
+        background_color: '#fde3e8',      // غيّري: لون شاشة البداية
         display: 'standalone',
         start_url: '/',
         scope: '/',
