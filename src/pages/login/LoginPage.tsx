@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaFacebookF } from 'react-icons/fa6';
 import { FcGoogle } from 'react-icons/fc';
 import { supabase } from '../../lib/supabase';
 
@@ -163,28 +162,21 @@ export function LoginPage() {
             setIsLoading(false);
         }
     }
+async function handleSocialLogin() {
+    setError('');
+    setMessage('');
 
-    async function handleSocialLogin(provider: 'Google' | 'Facebook') {
-        setError('');
-        setMessage('');
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+            redirectTo: `${window.location.origin}/home`,
+        },
+    });
 
-        if (provider === 'Facebook') {
-            setMessage('Facebook login will be available when we connect it later.');
-            return;
-        }
-
-        const { error: oauthError } = await supabase.auth.signInWithOAuth({
-            provider: 'google',
-            options: {
-                redirectTo: `${window.location.origin}/home`,
-            },
-        });
-
-        if (oauthError) {
-            setError(oauthError.message);
-        }
+    if (oauthError) {
+        setError(oauthError.message);
     }
-
+}
     function handleForgotPassword() {
         setError('');
         setMessage('Password recovery will be connected later.');
@@ -337,20 +329,13 @@ export function LoginPage() {
                             <button
                                 className="social-button"
                                 type="button"
-                                onClick={() => handleSocialLogin('Google')}
+                                onClick={handleSocialLogin}
                                 aria-label="Continue with Google"
                             >
                                 <FcGoogle />
                             </button>
 
-                            <button
-                                className="social-button text-[#1877f2]"
-                                type="button"
-                                onClick={() => handleSocialLogin('Facebook')}
-                                aria-label="Continue with Facebook"
-                            >
-                                <FaFacebookF />
-                            </button>
+                         
                         </div>
 
                         {message && (
